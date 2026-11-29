@@ -40,6 +40,9 @@ abstract class KelvsycPublishingExtension {
     /**
      * The licenses of the project's publications. Convention: the licenses of the
      * `com.kelvsyc.publishing.license` Gradle property, or none.
+     *
+     * [license], `add` and `set` replace that default. Gradle's `append` keeps it instead, adding to
+     * the repository default rather than replacing it.
      */
     abstract val licenses: ListProperty<License>
 
