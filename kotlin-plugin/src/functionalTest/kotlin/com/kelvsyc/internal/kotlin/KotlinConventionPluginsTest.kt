@@ -643,6 +643,242 @@ class KotlinConventionPluginsTest {
         assertFalse(tasks.contains("checkKotlinAbi"), tasks)
     }
 
+    // License check ---------------------------------------------------------------------------------------------------
+
+    /**
+     * A fixture of one project applying [plugins] (versionless IDs), with a source file in [sourceSet], the license
+     * check switch set to [property] (absent when null), the build script lines [dependencies] in a `dependencies`
+     * block and [buildScriptBody] after it. Its `fabricated-repository` (for group `com.example` only) holds
+     * `mit-lib`, `gpl-lib`, `lgpl-lib` and `bare-lib` (no license), all at 1.0.
+     */
+    private fun licenseFixture(
+        name: String,
+        plugins: List<String>,
+        sourceSet: String,
+        property: String?,
+        buildScriptBody: String = "",
+        dependencies: String = "",
+    ): File {
+        val pluginLines = plugins.joinToString("\n") { "    id(\"$it\") version \"$conventionsVersion\"" }
+        val dependencyBlock = if (dependencies.isEmpty()) "" else "\ndependencies {\n$dependencies\n}\n"
+        val dir = fixture(
+            name,
+            buildScript = "plugins {\n$pluginLines\n}\n$dependencyBlock\n$buildScriptBody\n",
+            files = mapOf("src/$sourceSet/kotlin/com/example/Api.kt" to ABI_SOURCE),
+            gradleProperties = property?.let { "$LICENSE_PROPERTY=$it\n" }.orEmpty(),
+            dependencyRepositories = """maven(uri("fabricated-repository")) { content { includeGroup("com.example") } }""",
+        )
+        val repository = File(dir, "fabricated-repository")
+        fabricateModule(repository, "com.example", "mit-lib", "1.0", "MIT" to "https://opensource.org/licenses/MIT")
+        fabricateModule(
+            repository,
+            "com.example",
+            "gpl-lib",
+            "1.0",
+            "GNU General Public License v3.0" to "https://www.gnu.org/licenses/gpl-3.0.txt",
+        )
+        fabricateModule(
+            repository,
+            "com.example",
+            "lgpl-lib",
+            "1.0",
+            "GNU Lesser General Public License v2.1" to "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt",
+        )
+        fabricateModule(repository, "com.example", "bare-lib", "1.0")
+        return dir
+    }
+
+    /** The text of every licensee `artifacts.json` of the fixture in [dir], one per checked variant or target. */
+    private fun licenseeArtifacts(dir: File): String =
+        File(dir, "build/reports/licensee").walk().filter { it.name == "artifacts.json" }
+            .joinToString("\n") { it.readText() }
+
+    @Test
+    fun licenseCheckOffByDefault() {
+        val dir = licenseFixture("license-absent", listOf(JVM_LIBRARY), "main", null)
+        val tasks = buildTwice(dir, "tasks", "--all").output
+        assertFalse(tasks.contains("licensee"), tasks)
+        assertFalse(tasks.contains("checkLicenseExceptions"), tasks)
+        buildTwice(dir, "check")
+    }
+
+    @Test
+    fun licenseCheckOffWhenFalse() {
+        val dir = licenseFixture("license-false", listOf(JVM_LIBRARY), "main", "false")
+        val tasks = buildTwice(dir, "tasks", "--all").output
+        assertFalse(tasks.contains("licensee"), tasks)
+        assertFalse(tasks.contains("checkLicenseExceptions"), tasks)
+        buildTwice(dir, "check")
+    }
+
+    @Test
+    fun licenseCheckInvalidValueFails() {
+        val dir = licenseFixture("license-invalid", listOf(JVM_LIBRARY), "main", "yes")
+        val output = failTwice(dir, "help").output
+        assertTrue(output.contains("yes is not a supported value for $LICENSE_PROPERTY; use true or false"), output)
+    }
+
+    @Test
+    fun licenseCheckPassesOnJvmLibrary() {
+        val dir = licenseFixture(
+            "license-jvm",
+            listOf(JVM_LIBRARY),
+            "main",
+            "true",
+            dependencies = """    implementation("com.example:mit-lib:1.0")""",
+        )
+        val result = buildTwice(dir, "check")
+        assertEquals(TaskOutcome.SUCCESS, result.task(":licensee")?.outcome, result.output)
+        val artifacts = licenseeArtifacts(dir)
+        assertTrue(artifacts.contains("mit-lib"), artifacts)
+        // A plain JVM library checks the Kotlin standard library; only the Gradle-plugin kinds ignore it.
+        assertTrue(artifacts.contains("kotlin-stdlib"), artifacts)
+        assertFalse(artifacts.contains("\"platform\""), artifacts)
+        // Unused shared entries are not logged.
+        assertFalse(result.output.contains("https://golang.org/LICENSE"), result.output)
+    }
+
+    @Test
+    fun licenseCheckFailsOnDisallowedLicense() {
+        val dir = licenseFixture(
+            "license-disallowed",
+            listOf(JVM_LIBRARY),
+            "main",
+            "true",
+            dependencies = """
+                |    implementation("com.example:gpl-lib:1.0")
+                |    implementation("com.example:bare-lib:1.0")
+            """.trimMargin(),
+        )
+        val output = failTwice(dir, "licensee").output
+        assertTrue(output.contains("com.example:gpl-lib:1.0"), output)
+        assertTrue(output.contains("com.example:bare-lib:1.0"), output)
+    }
+
+    @Test
+    fun licenseCheckConsumerException() {
+        val dir = licenseFixture(
+            "license-exception",
+            listOf(JVM_LIBRARY),
+            "main",
+            "true",
+            dependencies = """
+                |    implementation("com.example:lgpl-lib:1.0")
+                |    implementation("com.example:mit-lib:1.0")
+            """.trimMargin(),
+            buildScriptBody = """
+                |licensee {
+                |    allowDependency("com.example", "lgpl-lib", "1.0") { because("test exception") }
+                |}
+            """.trimMargin(),
+        )
+        val result = buildTwice(dir, "check")
+        assertEquals(TaskOutcome.SUCCESS, result.task(":licensee")?.outcome, result.output)
+        assertEquals(TaskOutcome.SUCCESS, result.task(":checkLicenseExceptions")?.outcome, result.output)
+    }
+
+    @Test
+    fun licenseCheckFailsOnStaleConsumerException() {
+        val dir = licenseFixture(
+            "license-stale",
+            listOf(JVM_LIBRARY),
+            "main",
+            "true",
+            dependencies = """    implementation("com.example:mit-lib:1.0")""",
+            buildScriptBody = """
+                |licensee {
+                |    allow("LGPL-2.1-only")
+                |    allowUrl("https://example.com/LICENSE") { because("test") }
+                |    allowDependency("com.example", "gone-lib", "1.0") { because("test") }
+                |}
+            """.trimMargin(),
+        )
+        val output = failTwice(dir, "check").output
+        assertTrue(
+            output.contains("Stale license exceptions in :; remove them from this project's licensee { } block:"),
+            output,
+        )
+        assertTrue(output.contains("  - SPDX identifier 'LGPL-2.1-only'"), output)
+        assertTrue(output.contains("  - license URL 'https://example.com/LICENSE'"), output)
+        assertTrue(output.contains("  - dependency 'com.example:gone-lib:1.0'"), output)
+        // Shared entries, unused in this project too, are never reported as stale.
+        assertFalse(output.contains("https://golang.org/LICENSE"), output)
+        assertFalse(output.contains("'MIT-0'"), output)
+    }
+
+    /**
+     * The target plugins come after the library plugin, as in kotlin-tools, so licensee must see targets added after
+     * it is applied. licensee checks each target with its own task (`licenseeJvm`, `licenseeJs`, aggregated by
+     * `licensee`) and report (`build/reports/licensee/<target>/`). It checks the JS target's Maven dependencies
+     * (klibs), not its npm packages: the npm dependency below is neither reported nor fails the check. The POM-only
+     * fabricated modules cannot resolve for the JS target, so the Maven dependencies are the standard library and the
+     * platform.
+     */
+    @Test
+    fun licenseCheckOnMultiplatformJvmAndJs() {
+        val dir = licenseFixture(
+            "license-kmp",
+            KMP_JVM_AND_JS,
+            "commonMain",
+            "true",
+            buildScriptBody = """
+                |kotlin {
+                |    sourceSets.named("jsMain") {
+                |        dependencies { implementation(npm("left-pad", "1.3.0")) }
+                |    }
+                |}
+            """.trimMargin(),
+        )
+        val result = buildTwice(dir, "licensee")
+        assertEquals(TaskOutcome.SUCCESS, result.task(":licensee")?.outcome, result.output)
+        assertEquals(TaskOutcome.SUCCESS, result.task(":licenseeJvm")?.outcome, result.output)
+        assertEquals(TaskOutcome.SUCCESS, result.task(":licenseeJs")?.outcome, result.output)
+        val artifacts = licenseeArtifacts(dir)
+        assertTrue(artifacts.contains("kotlin-stdlib"), artifacts)
+        assertFalse(artifacts.contains("\"platform\""), artifacts)
+        assertFalse(artifacts.contains("left-pad"), artifacts)
+    }
+
+    @Test
+    fun licenseExceptionUsedByOneTargetIsNotStale() {
+        val dir = licenseFixture(
+            "license-kmp-one-target",
+            KMP_JVM_AND_JS,
+            "commonMain",
+            "true",
+            buildScriptBody = """
+                |kotlin {
+                |    sourceSets.named("jvmMain") {
+                |        dependencies { implementation("com.example:lgpl-lib:1.0") }
+                |    }
+                |}
+                |
+                |licensee {
+                |    allowDependency("com.example", "lgpl-lib", "1.0") { because("test") }
+                |}
+            """.trimMargin(),
+        )
+        val result = buildTwice(dir, "check")
+        assertEquals(TaskOutcome.SUCCESS, result.task(":checkLicenseExceptions")?.outcome, result.output)
+        // The JS report lists the exception as unused, so passing proves that only an entry unused everywhere is stale.
+        val reports = File(dir, "build/reports/licensee").walk().filter { it.name == "validation.txt" }.toList()
+        val jsReports = reports.filter { "js" in it.parentFile.name.lowercase() }
+        assertTrue(jsReports.isNotEmpty(), reports.toString())
+        assertTrue(jsReports.all { it.readText().contains("'com.example:lgpl-lib:1.0' is unused") }, reports.toString())
+    }
+
+    @Test
+    fun licenseCheckNotAppliedByTargetPlugins() {
+        val dir = licenseFixture(
+            "license-target",
+            listOf("com.kelvsyc.internal.kotlin-multiplatform-jvm"),
+            "commonMain",
+            "true",
+        )
+        val tasks = buildTwice(dir, "tasks", "--all").output
+        assertFalse(tasks.contains("licensee"), tasks)
+    }
+
     // Helpers ---------------------------------------------------------------------------------------------------------
 
     private class Fixture(val dir: File, val result: BuildResult)
@@ -660,6 +896,7 @@ class KotlinConventionPluginsTest {
         files: Map<String, String> = emptyMap(),
         git: Boolean = false,
         gradleProperties: String = "",
+        dependencyRepositories: String = "",
     ): File {
         val dir = File(root, name).apply { mkdirs() }
         File(dir, "settings.gradle.kts").writeText(
@@ -678,6 +915,7 @@ class KotlinConventionPluginsTest {
                 |dependencyResolutionManagement {
                 |    repositories {
                 |        $MAVEN_LOCAL_CONVENTIONS
+                |        $dependencyRepositories
                 |        mavenCentral()
                 |    }
                 |}
@@ -751,9 +989,21 @@ class KotlinConventionPluginsTest {
         return calls
     }
 
-    /** Writes [group]:[module]:[version] to the Maven repository [repository], as a POM and an empty jar. */
-    private fun fabricateModule(repository: File, group: String, module: String, version: String) {
+    /**
+     * Writes [group]:[module]:[version] to the Maven repository [repository], as a POM and an empty jar. A [license]
+     * (name to URL) is written as the POM's only `<license>`; without one the POM has no `<licenses>`.
+     */
+    private fun fabricateModule(
+        repository: File,
+        group: String,
+        module: String,
+        version: String,
+        license: Pair<String, String>? = null,
+    ) {
         val moduleDir = File(repository, "${group.replace('.', '/')}/$module/$version").apply { mkdirs() }
+        val licenses = license?.let { (name, url) ->
+            "\n  <licenses>\n    <license>\n      <name>$name</name>\n      <url>$url</url>\n    </license>\n  </licenses>"
+        }.orEmpty()
         File(moduleDir, "$module-$version.pom").writeText(
             """
             |<?xml version="1.0" encoding="UTF-8"?>
@@ -761,7 +1011,7 @@ class KotlinConventionPluginsTest {
             |  <modelVersion>4.0.0</modelVersion>
             |  <groupId>$group</groupId>
             |  <artifactId>$module</artifactId>
-            |  <version>$version</version>
+            |  <version>$version</version>$licenses
             |</project>
             """.trimMargin(),
         )
@@ -782,6 +1032,17 @@ class KotlinConventionPluginsTest {
         const val CONFIGURATION_CACHE_REUSED = "Configuration cache entry reused."
 
         const val ABI_PROPERTY = "com.kelvsyc.kotlin.abiValidation"
+
+        const val LICENSE_PROPERTY = "com.kelvsyc.licenseCheck"
+
+        const val JVM_LIBRARY = "com.kelvsyc.internal.kotlin-jvm-library"
+
+        /** A Kotlin Multiplatform library with JVM and JS targets, the targets applied after the library plugin. */
+        val KMP_JVM_AND_JS = listOf(
+            "com.kelvsyc.internal.kotlin-multiplatform-library",
+            "com.kelvsyc.internal.kotlin-multiplatform-jvm",
+            "com.kelvsyc.internal.kotlin-multiplatform-js",
+        )
 
         /**
          * For builds that follow an edit of the fixture's sources: with file system watching, a loaded machine can start

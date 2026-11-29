@@ -37,6 +37,10 @@ class GradleConventionPluginsTest {
     private val fixtureDaemonJdk: String = System.getProperty("conventions.fixtureDaemonJdk")
         ?: error("System property conventions.fixtureDaemonJdk is not set")
 
+    /** The compiler Kotlin version, the catalog's `kotlin`. */
+    private val kotlinVersion: String = System.getProperty("conventions.kotlin")
+        ?: error("System property conventions.kotlin is not set")
+
     // Shared fixtures ------------------------------------------------------------------------------------------------
 
     /**
@@ -514,6 +518,98 @@ class GradleConventionPluginsTest {
         assertTrue(dryRun.contains(":plugin:checkKotlinAbi"), dryRun)
     }
 
+    // License check ---------------------------------------------------------------------------------------------------
+
+    /**
+     * A build with a `lib` (library kind) and a `plugin` (plugin kind) project, the license check switch set to
+     * [property] (absent when null). Both depend directly on `kotlin-reflect`, which the kinds' published-dependency
+     * exclusions do not remove, and on `kotlinx-coroutines-core`, versioned by the platform, which brings the standard
+     * library.
+     */
+    private fun licenseFixture(name: String, property: String?): File {
+        val dependencies = """
+            |dependencies {
+            |    implementation("org.jetbrains.kotlin:kotlin-reflect:$kotlinVersion")
+            |    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core")
+            |}
+        """.trimMargin()
+        return fixture(
+            name,
+            buildScript = "",
+            settingsBody = """include("lib", "plugin")""",
+            gradleProperties = property?.let { "$LICENSE_PROPERTY=$it\n" }.orEmpty(),
+            files = mapOf(
+                "lib/build.gradle.kts" to """
+                    |plugins {
+                    |    id("com.kelvsyc.internal.kotlin-gradle-library")
+                    |}
+                    |
+                    |$dependencies
+                """.trimMargin(),
+                "lib/src/main/kotlin/com/example/Greeter.kt" to
+                    "package com.example\n\nclass Greeter {\n    fun greet(): String = \"hello\"\n}\n",
+                "plugin/build.gradle.kts" to """
+                    |plugins {
+                    |    id("com.kelvsyc.internal.kotlin-gradle-plugin")
+                    |}
+                    |
+                    |gradlePlugin {
+                    |    plugins.create("greet") {
+                    |        id = "com.example.greet"
+                    |        implementationClass = "com.example.GreetPlugin"
+                    |    }
+                    |}
+                    |
+                    |$dependencies
+                """.trimMargin(),
+                "plugin/src/main/kotlin/com/example/GreetPlugin.kt" to """
+                    |package com.example
+                    |
+                    |import org.gradle.api.Plugin
+                    |import org.gradle.api.Project
+                    |
+                    |class GreetPlugin : Plugin<Project> {
+                    |    override fun apply(project: Project) = Unit
+                    |}
+                """.trimMargin(),
+            ),
+        )
+    }
+
+    /** The text of every licensee `artifacts.json` of the project in [dir]. */
+    private fun licenseeArtifacts(dir: File): String =
+        File(dir, "build/reports/licensee").walk().filter { it.name == "artifacts.json" }
+            .joinToString("\n") { it.readText() }
+
+    @Test
+    fun gradleKindsIgnoreWhatGradleSupplies() {
+        val dir = licenseFixture("license", "true")
+        buildTwice(dir, ":lib:licensee", ":plugin:licensee")
+        for (project in listOf("lib", "plugin")) {
+            val artifacts = licenseeArtifacts(File(dir, project))
+            assertTrue(artifacts.contains("kotlinx-coroutines-core"), artifacts)
+            assertFalse(artifacts.contains("kotlin-reflect"), artifacts)
+            assertFalse(artifacts.contains("\"kotlin-stdlib"), artifacts)
+            assertFalse(artifacts.contains("org.gradle.experimental"), artifacts)
+            assertFalse(artifacts.contains("\"platform\""), artifacts)
+        }
+        val dryRun = buildTwice(dir, "check", "--dry-run").output
+        assertTrue(dryRun.contains(":lib:licensee"), dryRun)
+        assertTrue(dryRun.contains(":plugin:licensee"), dryRun)
+        // The Gradle-supplied ignores are shared policy, so they are never reported as stale.
+        assertTrue(dryRun.contains(":lib:checkLicenseExceptions"), dryRun)
+        assertTrue(dryRun.contains(":plugin:checkLicenseExceptions"), dryRun)
+        buildTwice(dir, ":lib:checkLicenseExceptions", ":plugin:checkLicenseExceptions")
+    }
+
+    @Test
+    fun gradleKindsLicenseCheckOffByDefault() {
+        val dir = licenseFixture("license-absent", null)
+        val tasks = buildTwice(dir, "tasks", "--all").output
+        assertFalse(tasks.contains("licensee"), tasks)
+        assertFalse(tasks.contains("checkLicenseExceptions"), tasks)
+    }
+
     // Helpers ---------------------------------------------------------------------------------------------------------
 
     private class Fixture(val dir: File, val result: BuildResult)
@@ -616,6 +712,8 @@ class GradleConventionPluginsTest {
         const val TIER_PROPERTY = "com.kelvsyc.gradle.minimumGradle"
 
         const val ABI_PROPERTY = "com.kelvsyc.kotlin.abiValidation"
+
+        const val LICENSE_PROPERTY = "com.kelvsyc.licenseCheck"
 
         const val MOCKK_VERSION = "1.14.12"
 
