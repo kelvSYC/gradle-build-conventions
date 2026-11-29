@@ -120,6 +120,18 @@ class GitHubPublishingPluginTest {
     }
 
     @Test
+    fun githubPublishingAppliesMetadata() {
+        consumer(origin = "https://github.com/kelvSYC/rifflet.git")
+        File(dir, "gradle.properties").writeText("com.kelvsyc.publishing.license=Apache-2.0\n")
+        build("generatePomFileForMavenPublication")
+
+        val pom = File(dir, "build/publications/maven/pom-default.xml").readText()
+        assertTrue(pom.contains("<url>https://github.com/kelvSYC/rifflet</url>"), pom)
+        assertTrue(pom.contains("<id>kelvSYC</id>"), pom)
+        assertTrue(pom.contains("<name>Apache-2.0</name>"), pom)
+    }
+
+    @Test
     fun internalPlatformStripped() {
         consumer(
             buildBody = """
