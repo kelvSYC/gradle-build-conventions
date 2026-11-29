@@ -24,6 +24,10 @@ gradlePlugin {
 }
 
 testing {
+    suites.named<JvmTestSuite>("test") {
+        useJUnitJupiter("5.14.1")
+    }
+
     suites.register<JvmTestSuite>("functionalTest") {
         useJUnitJupiter("5.14.1")
 
