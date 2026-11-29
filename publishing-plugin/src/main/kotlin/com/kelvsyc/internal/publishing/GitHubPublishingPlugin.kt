@@ -22,6 +22,10 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin
  * git remote. Without a GitHub `origin`, configuration still succeeds and only publishing to
  * `GitHubPackages` fails.
  *
+ * It applies `com.kelvsyc.internal.publishing-metadata` ([PublishingMetadataPlugin]), which writes
+ * the POM metadata (name, description, url, scm, developers, licenses) of every Maven publication
+ * independently of where it is published; a future destination plugin applies it the same way.
+ *
  * Every Maven publication publishes resolved dependency versions, and the internal platform
  * `com.kelvsyc.internal:platform` is stripped from its POM and Gradle module metadata.
  * [VerifyPomDependencyVersions] (`verifyPomDependencyVersions`, part of `check`) fails
@@ -41,6 +45,7 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin
  */
 class GitHubPublishingPlugin : Plugin<Project> {
     override fun apply(project: Project) {
+        project.pluginManager.apply(PublishingMetadataPlugin::class.java)
         project.pluginManager.apply("maven-publish")
 
         val repository: GitHubRepository? = project.gitHubOrigin()
