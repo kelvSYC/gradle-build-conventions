@@ -23,8 +23,10 @@ const val LICENSE_CHECK_PROPERTY: String = "com.kelvsyc.licenseCheck"
  *
  * The shared policy allows the [ALLOWED_LICENSES], maps the [ALLOWED_URLS] that licensee cannot map to an SPDX ID,
  * accepts the [ALLOWED_DEPENDENCIES] that have no license metadata, and ignores the internal platform BOM. The msal4j
- * versions are hard transitive versions of `azure-identity`, not managed by the shared platform: gradle-tools has the
- * check on, so an Azure bump that moves them fails its canary here, and the override is re-verified in that change.
+ * versions are hard transitive versions of `azure-identity`, not managed by the shared platform. Once gradle-tools,
+ * which uses Azure, turns the check on in its own `gradle.properties`, an Azure bump that moves them fails its canary
+ * here, and the override is re-verified in that change. Until then nothing here notices such a move: an Azure bump
+ * should be checked by hand against these versions.
  *
  * With [runsInsideGradle] (the Gradle-plugin kinds), what Gradle supplies at run time is ignored too: the Kotlin
  * standard library, `kotlin-reflect` and the Gradle API, matching those kinds' publication exclusions.
