@@ -806,6 +806,79 @@ class KotlinConventionPluginsTest {
         assertFalse(output.contains("'MIT-0'"), output)
     }
 
+    /**
+     * The target plugins come after the library plugin, as in kotlin-tools, so licensee must see targets added after
+     * it is applied. licensee checks each target with its own task (`licenseeJvm`, `licenseeJs`, aggregated by
+     * `licensee`) and report (`build/reports/licensee/<target>/`). It checks the JS target's Maven dependencies
+     * (klibs), not its npm packages: the npm dependency below is neither reported nor fails the check. The POM-only
+     * fabricated modules cannot resolve for the JS target, so the Maven dependencies are the standard library and the
+     * platform.
+     */
+    @Test
+    fun licenseCheckOnMultiplatformJvmAndJs() {
+        val dir = licenseFixture(
+            "license-kmp",
+            KMP_JVM_AND_JS,
+            "commonMain",
+            "true",
+            buildScriptBody = """
+                |kotlin {
+                |    sourceSets.named("jsMain") {
+                |        dependencies { implementation(npm("left-pad", "1.3.0")) }
+                |    }
+                |}
+            """.trimMargin(),
+        )
+        val result = buildTwice(dir, "licensee")
+        assertEquals(TaskOutcome.SUCCESS, result.task(":licensee")?.outcome, result.output)
+        assertEquals(TaskOutcome.SUCCESS, result.task(":licenseeJvm")?.outcome, result.output)
+        assertEquals(TaskOutcome.SUCCESS, result.task(":licenseeJs")?.outcome, result.output)
+        val artifacts = licenseeArtifacts(dir)
+        assertTrue(artifacts.contains("kotlin-stdlib"), artifacts)
+        assertFalse(artifacts.contains("\"platform\""), artifacts)
+        assertFalse(artifacts.contains("left-pad"), artifacts)
+    }
+
+    @Test
+    fun licenseExceptionUsedByOneTargetIsNotStale() {
+        val dir = licenseFixture(
+            "license-kmp-one-target",
+            KMP_JVM_AND_JS,
+            "commonMain",
+            "true",
+            buildScriptBody = """
+                |kotlin {
+                |    sourceSets.named("jvmMain") {
+                |        dependencies { implementation("com.example:lgpl-lib:1.0") }
+                |    }
+                |}
+                |
+                |licensee {
+                |    allowDependency("com.example", "lgpl-lib", "1.0") { because("test") }
+                |}
+            """.trimMargin(),
+        )
+        val result = buildTwice(dir, "check")
+        assertEquals(TaskOutcome.SUCCESS, result.task(":checkLicenseExceptions")?.outcome, result.output)
+        // The JS report lists the exception as unused, so passing proves that only an entry unused everywhere is stale.
+        val reports = File(dir, "build/reports/licensee").walk().filter { it.name == "validation.txt" }.toList()
+        val jsReports = reports.filter { "js" in it.parentFile.name.lowercase() }
+        assertTrue(jsReports.isNotEmpty(), reports.toString())
+        assertTrue(jsReports.all { it.readText().contains("'com.example:lgpl-lib:1.0' is unused") }, reports.toString())
+    }
+
+    @Test
+    fun licenseCheckNotAppliedByTargetPlugins() {
+        val dir = licenseFixture(
+            "license-target",
+            listOf("com.kelvsyc.internal.kotlin-multiplatform-jvm"),
+            "commonMain",
+            "true",
+        )
+        val tasks = buildTwice(dir, "tasks", "--all").output
+        assertFalse(tasks.contains("licensee"), tasks)
+    }
+
     // Helpers ---------------------------------------------------------------------------------------------------------
 
     private class Fixture(val dir: File, val result: BuildResult)
@@ -963,6 +1036,13 @@ class KotlinConventionPluginsTest {
         const val LICENSE_PROPERTY = "com.kelvsyc.licenseCheck"
 
         const val JVM_LIBRARY = "com.kelvsyc.internal.kotlin-jvm-library"
+
+        /** A Kotlin Multiplatform library with JVM and JS targets, the targets applied after the library plugin. */
+        val KMP_JVM_AND_JS = listOf(
+            "com.kelvsyc.internal.kotlin-multiplatform-library",
+            "com.kelvsyc.internal.kotlin-multiplatform-jvm",
+            "com.kelvsyc.internal.kotlin-multiplatform-js",
+        )
 
         /**
          * For builds that follow an edit of the fixture's sources: with file system watching, a loaded machine can start
