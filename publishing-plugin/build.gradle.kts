@@ -21,6 +21,10 @@ gradlePlugin {
         id = "com.kelvsyc.internal.github-publishing"
         implementationClass = "com.kelvsyc.internal.publishing.GitHubPublishingPlugin"
     }
+    plugins.create("publishingMetadata") {
+        id = "com.kelvsyc.internal.publishing-metadata"
+        implementationClass = "com.kelvsyc.internal.publishing.PublishingMetadataPlugin"
+    }
 }
 
 testing {

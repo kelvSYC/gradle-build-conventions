@@ -1,24 +1,18 @@
 package com.kelvsyc.internal.publishing
 
 import com.kelvsyc.internal.settings.GitHubRepository
-import com.kelvsyc.internal.settings.parseGitHubRemote
-import com.kelvsyc.internal.settings.readOriginUrl
 import org.gradle.api.Action
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.Task
 import org.gradle.api.credentials.PasswordCredentials
-import org.gradle.api.provider.Property
-import org.gradle.api.provider.ValueSource
-import org.gradle.api.provider.ValueSourceParameters
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.publish.maven.tasks.GenerateMavenPom
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.gradle.api.publish.tasks.GenerateModuleMetadata
 import org.gradle.language.base.plugins.LifecycleBasePlugin
-import java.io.File
 
 /**
  * Project plugin publishing to the GitHub Packages repository of the build's GitHub repository.
@@ -49,10 +43,7 @@ class GitHubPublishingPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         project.pluginManager.apply("maven-publish")
 
-        val rootDir = project.rootDir
-        val repository: GitHubRepository? = project.providers.of(OriginUrlValueSource::class.java) {
-            parameters.directory.set(rootDir.absolutePath)
-        }.orNull?.let(::parseGitHubRemote)
+        val repository: GitHubRepository? = project.gitHubOrigin()
 
         project.extensions.configure(PublishingExtension::class.java) {
             repositories.maven {
@@ -139,17 +130,4 @@ private class FailWithoutGitHubOrigin : Action<Task> {
                 "pointing at the GitHub repository to publish to.",
         )
     }
-}
-
-/**
- * Reads the `origin` remote URL via [readOriginUrl], so a changed `origin` invalidates the
- * configuration cache.
- */
-internal abstract class OriginUrlValueSource : ValueSource<String, OriginUrlValueSource.Params> {
-    interface Params : ValueSourceParameters {
-        /** Directory from which the git repository is discovered. */
-        val directory: Property<String>
-    }
-
-    override fun obtain(): String? = readOriginUrl(File(parameters.directory.get()))
 }
