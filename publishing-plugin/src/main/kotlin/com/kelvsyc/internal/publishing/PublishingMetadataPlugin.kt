@@ -1,5 +1,6 @@
 package com.kelvsyc.internal.publishing
 
+import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.publish.PublishingExtension
@@ -11,12 +12,16 @@ import org.gradle.api.publish.maven.MavenPublication
  * It creates the `kelvsycPublishing` extension ([KelvsycPublishingExtension]) and, once
  * `maven-publish` is applied, gives every [MavenPublication] (including plugin markers and Kotlin
  * Multiplatform target publications) a name (the project name), the project description, a url and
- * scm derived from the `origin` git remote, the developers and the licenses. Values the build
+ * scm derived from the `origin` git remote, the developers and the licenses. The licenses default to
+ * the `com.kelvsyc.publishing.license` Gradle property (an SPDX ID, or IDs joined by ` OR `); a
+ * project's own licenses replace that default. Values the build
  * script sets on a publication's `pom` win; an absent value is left out of the POM.
  */
 class PublishingMetadataPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val extension = project.extensions.create("kelvsycPublishing", KelvsycPublishingExtension::class.java)
+
+        extension.licenses.convention(repositoryLicenses(project))
 
         project.gitHubOrigin()?.let { origin ->
             val path = "github.com/${origin.owner}/${origin.name}"
@@ -47,5 +52,23 @@ class PublishingMetadataPlugin : Plugin<Project> {
                     }
                 }
         }
+    }
+
+    /**
+     * The licenses of the `com.kelvsyc.publishing.license` Gradle property, or none.
+     *
+     * @throws InvalidUserDataException if the property is malformed or names an unknown ID
+     */
+    private fun repositoryLicenses(project: Project): List<License> {
+        val expression = project.providers.gradleProperty(LICENSE_PROPERTY).orNull ?: return emptyList()
+        return try {
+            Licenses.parse(expression)
+        } catch (e: InvalidUserDataException) {
+            throw InvalidUserDataException("Gradle property $LICENSE_PROPERTY: ${e.message}", e)
+        }
+    }
+
+    private companion object {
+        const val LICENSE_PROPERTY = "com.kelvsyc.publishing.license"
     }
 }

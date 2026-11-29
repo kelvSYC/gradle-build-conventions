@@ -43,6 +43,27 @@ abstract class KelvsycPublishingExtension {
      */
     abstract val licenses: ListProperty<License>
 
+    /**
+     * Adds the built-in license with SPDX ID [spdxId] (see [Licenses.known]).
+     *
+     * The project's licenses replace the repository default from the `com.kelvsyc.publishing.license`
+     * Gradle property: the first call drops the default, later calls add to the project's list.
+     *
+     * @throws org.gradle.api.InvalidUserDataException if [spdxId] is not a built-in ID
+     */
+    fun license(spdxId: String) {
+        // `add` (unlike `append`) discards the convention, so the default is replaced.
+        licenses.add(Licenses.of(spdxId))
+    }
+
+    /**
+     * Adds a custom license, one without an SPDX ID or not built in. Like `license(spdxId)`, it
+     * replaces the repository default.
+     */
+    fun license(name: String, url: String) {
+        licenses.add(License(null, name, url))
+    }
+
     /** The POM `<url>`. Convention: the GitHub repository named by the `origin` git remote. */
     abstract val url: Property<String>
 

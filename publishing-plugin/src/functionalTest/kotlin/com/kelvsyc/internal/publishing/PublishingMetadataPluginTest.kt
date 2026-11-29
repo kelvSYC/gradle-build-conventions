@@ -288,7 +288,7 @@ class PublishingMetadataPluginTest {
 
     @Test
     fun configurationCacheReused() {
-        consumer(origin = RIFFLET)
+        consumer(origin = RIFFLET, gradleProperties = "$LICENSE=MIT OR Apache-2.0")
         val first = generateMaven()
         val firstPom = pomFile("maven").readText()
         val second = build("generatePomFileForMavenPublication", "--rerun-tasks")
@@ -297,11 +297,123 @@ class PublishingMetadataPluginTest {
             assertFalse(result.output.contains("incompatible", ignoreCase = true), result.output)
         }
         assertEquals(firstPom, pomFile("maven").readText())
+        assertEquals(listOf("MIT", "Apache-2.0"), licenseNames())
+    }
+
+    private fun licenseNames(): List<String> = pomValues("maven", "/project/licenses/license/name")
+
+    private fun licensed(buildBody: String = "", property: String? = "Apache-2.0") = consumer(
+        buildBody = buildBody,
+        origin = RIFFLET,
+        gradleProperties = property?.let { "$LICENSE=$it" }.orEmpty(),
+    )
+
+    @Test
+    fun licenseFromProperty() {
+        licensed()
+        generateMaven()
+        assertEquals(listOf("Apache-2.0"), licenseNames())
+        assertEquals(listOf("https://spdx.org/licenses/Apache-2.0.html"), pomValues("maven", "/project/licenses/license/url"))
+        assertEquals(listOf("repo"), pomValues("maven", "/project/licenses/license/distribution"))
+    }
+
+    @Test
+    fun dualLicenseFromPropertyInOrder() {
+        licensed(property = "MIT OR Apache-2.0")
+        generateMaven()
+        assertEquals(listOf("MIT", "Apache-2.0"), licenseNames())
+    }
+
+    @Test
+    fun projectLicenseReplacesProperty() {
+        licensed(buildBody = """kelvsycPublishing.license("MIT")""")
+        generateMaven()
+        assertEquals(listOf("MIT"), licenseNames())
+    }
+
+    @Test
+    fun projectLicensesAccumulate() {
+        licensed(buildBody = "kelvsycPublishing.license(\"MIT\")\nkelvsycPublishing.license(\"Apache-2.0\")")
+        generateMaven()
+        assertEquals(listOf("MIT", "Apache-2.0"), licenseNames())
+    }
+
+    @Test
+    fun projectLicensesSetReplacesProperty() {
+        licensed(
+            buildBody = """
+                |kelvsycPublishing.licenses.set(listOf(com.kelvsyc.internal.publishing.Licenses.of("ISC")))
+            """.trimMargin(),
+        )
+        generateMaven()
+        assertEquals(listOf("ISC"), licenseNames())
+    }
+
+    @Test
+    fun licenseSetAfterPublicationConfigured() {
+        licensed(buildBody = """afterEvaluate { kelvsycPublishing.license("MIT") }""")
+        generateMaven()
+        assertEquals(listOf("MIT"), licenseNames())
+    }
+
+    @Test
+    fun customLicense() {
+        licensed(buildBody = """kelvsycPublishing.license("Proprietary", "https://example.com/license")""")
+        generateMaven()
+        assertEquals(listOf("Proprietary"), licenseNames())
+        assertEquals(listOf("https://example.com/license"), pomValues("maven", "/project/licenses/license/url"))
+    }
+
+    @Test
+    fun unknownPropertyIdFails() {
+        licensed(property = "Apache2")
+        val result = buildAndFail("help")
+        assertTrue(result.output.contains(LICENSE), result.output)
+        assertTrue(result.output.contains("Unknown SPDX license ID 'Apache2'"), result.output)
+    }
+
+    @Test
+    fun malformedPropertyFails() {
+        licensed(property = "MIT AND Apache-2.0")
+        val result = buildAndFail("help")
+        assertTrue(result.output.contains(LICENSE), result.output)
+        assertTrue(result.output.contains("Invalid license expression 'MIT AND Apache-2.0'"), result.output)
+    }
+
+    @Test
+    fun unknownProjectIdFails() {
+        licensed(buildBody = """kelvsycPublishing.license("Apache2")""", property = null)
+        val result = buildAndFail("help")
+        assertTrue(result.output.contains("Unknown SPDX license ID 'Apache2'"), result.output)
+    }
+
+    @Test
+    fun publicationLicensesKept() {
+        licensed(
+            buildBody = """
+                |publishing.publications.named<MavenPublication>("maven") {
+                |    pom { licenses { license { name.set("Own") } } }
+                |}
+            """.trimMargin(),
+        )
+        generateMaven()
+        assertEquals(listOf("Own"), licenseNames())
+    }
+
+    @Test
+    fun changedLicensePropertyInvalidatesConfigurationCache() {
+        licensed()
+        generateMaven()
+        File(dir, "gradle.properties").writeText("$LICENSE=MIT")
+        val second = generateMaven()
+        assertFalse(second.output.contains("Reusing configuration cache"), second.output)
+        assertEquals(listOf("MIT"), licenseNames())
     }
 
     private companion object {
         const val RIFFLET = "https://github.com/kelvSYC/rifflet.git"
         const val RIFFLET_URL = "https://github.com/kelvSYC/rifflet"
+        const val LICENSE = "com.kelvsyc.publishing.license"
 
         const val MAVEN_PUBLICATION = """
 publishing {
