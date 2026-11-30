@@ -64,6 +64,18 @@ run 1 "unrelated labels do not satisfy breaking" "$base" "$breaking" bug
 run 2 "bad ref fails" nonexistent-ref "$breaking"
 run 2 "missing args fails"
 
+# Another layout (kotlin-tools' klib dumps), selected with API_DUMPS.
+mkdir -p mod/api
+printf 'a\n' > mod/api/mod.klib.api
+mod_base="$(commit_change modbase)"
+printf 'A\n' > mod/api/mod.klib.api
+mod_head="$(commit_change modchange)"
+API_DUMPS='*/api/*.api' run 1 "API_DUMPS: breaking other layout without label fails" "$mod_base" "$mod_head"
+contains "mod/api/mod.klib.api" "failure names the dump matched by API_DUMPS"
+contains "release:minor" "API_DUMPS failure names the required label"
+run 0 "other layout is outside the default dumps" "$mod_base" "$mod_head"
+git reset -q --hard "$base"
+
 # After 1.0.0, additive needs minor and breaking needs major.
 git tag v1.0.0 "$base"
 run 1 "additive on 1.x without label fails" "$base" "$additive"

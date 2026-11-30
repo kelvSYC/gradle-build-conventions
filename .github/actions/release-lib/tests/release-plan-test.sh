@@ -157,6 +157,21 @@ assert_eq 1 "$(printf '%s\n' "$out" | grep -c '^pr=#16')" "the PR is listed once
 GH_SHIM_FAIL=1 run 1 "gh failure" "$additive" auto
 lacks "version=" "no version on gh failure"
 
+# Another layout (kotlin-tools' klib dumps), selected with API_DUMPS: a breaking change raises an unlabelled PR.
+git reset -q --hard "$additive"
+mkdir -p mod/api
+printf 'a\n' > mod/api/mod.klib.api
+mod_base="$(commit modbase)"
+g tag -a v0.1.3 -m v0.1.3 "$mod_base"
+printf 'A\n' > mod/api/mod.klib.api
+mod_head="$(commit modchange)"
+pr "$mod_head" 17
+API_DUMPS='*/api/*.api' run 0 "API_DUMPS: breaking other layout" "$mod_head" auto
+contains "raised=patch->minor" "API_DUMPS raises the bump"
+run 0 "other layout is outside the default dumps" "$mod_head" auto
+lacks "raised=" "default dumps do not raise"
+git tag -d v0.1.3 >/dev/null
+
 # Bad input.
 run 2 "invalid bump input" "$additive" huge
 run 2 "missing args"

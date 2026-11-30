@@ -42,6 +42,10 @@ assert_eq v0.2.4 "$(next_version v0.2.3 patch)" "next patch"
 assert_eq v1.0.0 "$(next_version v0.9.0 major)" "next major"
 assert_eq v0.1.0 "$(next_version "" patch)" "empty latest"
 
+assert_eq 'cores/*/api/*.api' "$(unset API_DUMPS; api_dumps)" "default api dumps"
+assert_eq 'cores/*/api/*.api' "$(API_DUMPS='' api_dumps)" "empty api dumps is the default"
+assert_eq '*/api/*.api' "$(API_DUMPS='*/api/*.api' api_dumps)" "API_DUMPS overrides"
+
 assert_eq minor "$(max_bump patch minor patch)" "max_bump"
 assert_eq patch "$(max_bump patch)" "max_bump single"
 assert_eq 2 "$(bump_rank major)" "bump_rank major"

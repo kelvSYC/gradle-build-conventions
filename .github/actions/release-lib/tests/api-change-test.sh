@@ -64,6 +64,22 @@ git mv cores/a/api/a.api cores/a/api/renamed.api
 head="$(commit_change rename)"
 assert_eq breaking "$("$script" "$base" "$head")" "renamed api file"
 
+# Another layout (kotlin-tools' klib dumps), selected with API_DUMPS.
+git reset -q --hard "$base"
+mkdir -p mod/api
+printf 'a\n' > mod/api/mod.klib.api
+mod_base="$(commit_change modbase)"
+printf 'A\n' > mod/api/mod.klib.api
+mod_head="$(commit_change modchange)"
+assert_eq none "$("$script" "$mod_base" "$mod_head")" "other layout is outside the default"
+assert_eq breaking "$(API_DUMPS='*/api/*.api' "$script" "$mod_base" "$mod_head")" "API_DUMPS selects other dumps"
+assert_eq none "$(API_DUMPS='nomatch/*.api' "$script" "$mod_base" "$mod_head" 2>"$tmp.err")" "pathspec matching nothing is none"
+case "$(cat "$tmp.err")" in
+  *'::warning::'*"nomatch/*.api"*) assert_eq warned warned "pathspec matching nothing warns" ;;
+  *) assert_eq warned "$(cat "$tmp.err")" "pathspec matching nothing warns" ;;
+esac
+rm -f "$tmp.err"
+
 if "$script" nonexistent-ref HEAD >/dev/null 2>&1; then
   assert_eq nonzero zero "bad base ref exits non-zero"
 else

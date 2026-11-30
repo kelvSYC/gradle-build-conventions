@@ -29,7 +29,7 @@ have="$(labels_to_bump "$major" "$@")"
 need="$(required_bump "$major" "$change")"
 
 if [ "$(bump_rank "$have")" -lt "$(bump_rank "$need")" ]; then
-  files="$(git diff --name-only --no-renames "$fork" "$head" -- ':(glob)cores/*/api/*.api')"
+  files="$(git diff --name-only --no-renames "$fork" "$head" -- ":(glob)$(api_dumps)")"
   echo "::error::Public API change is $change (latest release: ${latest:-none}), which needs label $(required_label "$major" "$change"), but the PR resolves to a $have bump."
   echo "Changed API dumps:"
   echo "$files" | sed 's/^/  /'

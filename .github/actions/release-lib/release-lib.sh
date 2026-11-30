@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Release helper functions; source this file. Portable to bash 3.2 and GNU/BSD tools.
 
+# Print the public-API dump pathspec, used as a :(glob) pathspec: $API_DUMPS, else cores/*/api/*.api (which matches
+# both JVM `.api` and klib `.klib.api` dumps).
+api_dumps() {
+  echo "${API_DUMPS:-cores/*/api/*.api}"
+}
+
 # Print the highest vX.Y.Z tag by numeric version order, or nothing.
 latest_release_tag() {
   git tag --list 'v*' \
