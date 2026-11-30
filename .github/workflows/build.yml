@@ -198,10 +198,61 @@ jobs:
           labels: 'release:minor'
           api-dumps: '*/api/*.api'
 
+      # gh is replaced by a stub that reports no pull request for any commit (every commit is a direct one), and origin
+      # is a local bare repository, so release-plan needs no network.
+      - name: Prepare release-plan
+        env:
+          BASE: ${{ steps.fixture.outputs.base }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/usr/bin/env bash\n[ "$1" = api ] && echo "[]"\n' > "$RUNNER_TEMP/bin/gh"
+          chmod +x "$RUNNER_TEMP/bin/gh"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          git init -q --bare "$RUNNER_TEMP/origin.git"
+          git remote add origin "$RUNNER_TEMP/origin.git"
+          git tag -a v0.1.0 -m v0.1.0 "$BASE"
+      # A breaking change on 0.x without labels: the API change raises the patch to a minor.
+      - name: "release-plan: auto"
+        id: plan
+        uses: ./conventions/.github/actions/release-plan
+        with:
+          sha: ${{ steps.fixture.outputs.head }}
+          api-dumps: '*/api/*.api'
+          github-token: unused
+      - name: "release-plan: bump below the requirement (expected to fail)"
+        id: plan-too-low
+        continue-on-error: true
+        uses: ./conventions/.github/actions/release-plan
+        with:
+          sha: ${{ steps.fixture.outputs.head }}
+          bump: patch
+          api-dumps: '*/api/*.api'
+          github-token: unused
+      - name: Push a v0.2.0 tag to origin
+        env:
+          HEAD: ${{ steps.fixture.outputs.head }}
+        run: |
+          git tag v0.2.0 "$HEAD"
+          git push -q origin refs/tags/v0.2.0
+          git tag -d v0.2.0
+      - name: "release-plan: the version's tag already exists (expected to fail)"
+        id: plan-taken
+        continue-on-error: true
+        uses: ./conventions/.github/actions/release-plan
+        with:
+          sha: ${{ steps.fixture.outputs.head }}
+          api-dumps: '*/api/*.api'
+          github-token: unused
+
       - name: Check the outcomes
         env:
           LABEL_MISSING: ${{ steps.label-missing.outcome }}
           LABEL_BAD_JSON: ${{ steps.label-bad-json.outcome }}
+          PLAN_VERSION: ${{ steps.plan.outputs.version }}
+          PLAN_BUMP: ${{ steps.plan.outputs.bump }}
+          PLAN_LATEST: ${{ steps.plan.outputs.latest }}
+          PLAN_TOO_LOW: ${{ steps.plan-too-low.outcome }}
+          PLAN_TAKEN: ${{ steps.plan-taken.outcome }}
         run: |
           failed=0
           expect() {
@@ -209,4 +260,9 @@ jobs:
           }
           expect "release-label without a label" failure "$LABEL_MISSING"
           expect "release-label with bad labels" failure "$LABEL_BAD_JSON"
+          expect "release-plan version" v0.2.0 "$PLAN_VERSION"
+          expect "release-plan bump" minor "$PLAN_BUMP"
+          expect "release-plan latest" v0.1.0 "$PLAN_LATEST"
+          expect "release-plan with a bump below the requirement" failure "$PLAN_TOO_LOW"
+          expect "release-plan when the tag exists" failure "$PLAN_TAKEN"
           exit "$failed"
