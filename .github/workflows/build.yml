@@ -135,3 +135,78 @@ jobs:
         run: |
           echo "gradle-tools shards: ${SHARDS_RESULT}"
           [ "${SHARDS_RESULT}" = "success" ]
+
+  # Runs the release actions against a fixture repository created in the job, without network access (gh is replaced
+  # by a stub). Composite actions run in the workspace root, so this repository is checked out under conventions/ and
+  # the fixture is the workspace itself. Steps expected to fail continue on error; the last step checks every outcome.
+  release-actions-smoke:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: conventions
+      - name: Create the fixture repository
+        id: fixture
+        run: |
+          git init -q .
+          echo conventions/ >> .git/info/exclude
+          git config user.name fixture
+          git config user.email fixture@example.invalid
+          mkdir -p lib/api
+          printf 'one\ntwo\n' > lib/api/lib.klib.api
+          git add -A
+          git commit -q -m base
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          printf 'one\nTWO\n' > lib/api/lib.klib.api
+          git commit -q -am breaking
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: "release-label: breaking change with release:minor"
+        uses: ./conventions/.github/actions/release-label
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          labels: '["release:minor"]'
+          api-dumps: '*/api/*.api'
+      - name: "release-label: breaking change without a label (expected to fail)"
+        id: label-missing
+        continue-on-error: true
+        uses: ./conventions/.github/actions/release-label
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          labels: '[]'
+          api-dumps: '*/api/*.api'
+      # The fixture's dumps are outside the default pathspec, so this passes only if api-dumps reached the script.
+      - name: "release-label: default api-dumps sees no change"
+        uses: ./conventions/.github/actions/release-label
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          labels: '[]'
+      - name: "release-label: labels that are not a JSON array (expected to fail)"
+        id: label-bad-json
+        continue-on-error: true
+        uses: ./conventions/.github/actions/release-label
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          labels: 'release:minor'
+          api-dumps: '*/api/*.api'
+
+      - name: Check the outcomes
+        env:
+          LABEL_MISSING: ${{ steps.label-missing.outcome }}
+          LABEL_BAD_JSON: ${{ steps.label-bad-json.outcome }}
+        run: |
+          failed=0
+          expect() {
+            if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "::error::$1: expected '$2', got '$3'"; failed=1; fi
+          }
+          expect "release-label without a label" failure "$LABEL_MISSING"
+          expect "release-label with bad labels" failure "$LABEL_BAD_JSON"
+          exit "$failed"

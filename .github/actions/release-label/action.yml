@@ -1,0 +1,45 @@
+name: Release label
+description: >-
+  Fails when a pull request's release:* labels are below the bump its own public-API change requires: the change of the
+  API dumps from the merge base of base-sha and head-sha to head-sha (none, additive or breaking; while the latest
+  vX.Y.Z tag is 0.x, additive needs no label and breaking needs release:minor, release:major counting as minor; from
+  1.0.0 additive needs release:minor and breaking release:major). Run after actions/checkout with fetch-depth 0, in a
+  job named release-label (the required check), on pull_request opened, synchronize, reopened, labeled and unlabeled.
+inputs:
+  base-sha:
+    description: The pull request's base commit (github.event.pull_request.base.sha).
+    required: true
+  head-sha:
+    description: The pull request's head commit (github.event.pull_request.head.sha).
+    required: true
+  labels:
+    description: >-
+      The pull request's labels as a JSON array of strings: toJSON(github.event.pull_request.labels.*.name).
+    required: true
+  api-dumps:
+    description: >-
+      The public-API dumps, as a git :(glob) pathspec without the prefix. A pathspec matching no file gives a warning.
+    required: false
+    default: 'cores/*/api/*.api'
+
+runs:
+  using: composite
+  steps:
+    - name: Check the release label
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        LABELS: ${{ inputs.labels }}
+        API_DUMPS: ${{ inputs.api-dumps }}
+      run: |
+        # Checked first: jq failing inside the process substitution below would read as "no labels".
+        if ! jq -e 'type == "array" and all(.[]; type == "string")' <<< "$LABELS" > /dev/null 2>&1; then
+          echo "::error::labels must be a JSON array of strings, e.g. toJSON(github.event.pull_request.labels.*.name), not: $LABELS"
+          exit 2
+        fi
+        labels=()
+        while IFS= read -r label; do
+          labels+=("$label")
+        done < <(jq -r '.[]' <<< "$LABELS")
+        "$GITHUB_ACTION_PATH/../release-lib/release-label-check.sh" "$BASE_SHA" "$HEAD_SHA" ${labels[@]+"${labels[@]}"}
