@@ -1,0 +1,76 @@
+name: Conventions moves
+description: >-
+  On a pull request bumping gradle-build-conventions, labels it release:minor when a library of the new release's
+  platform or catalog moves across a breaking version (a major change, a minor change on 0.x or from a pre-release),
+  and writes the moves to the job summary. Reads the gradle-build-conventions pin in gradle/libs.versions.toml at
+  base-sha and in the working tree, so run it after actions/checkout of the pull request's head with history containing
+  base-sha (fetch-depth 0). Downloads both releases' platform POM and catalog from GitHub Packages.
+inputs:
+  base-sha:
+    description: The pull request's base commit (github.event.pull_request.base.sha), for the old pin.
+    required: true
+  pr-url:
+    description: The pull request to label (github.event.pull_request.html_url).
+    required: true
+  packages-user:
+    description: The user for GitHub Packages (github.actor).
+    required: true
+  packages-token:
+    description: A token that can read the conventions' GitHub Packages (packages read).
+    required: true
+  github-token:
+    description: A token that can label the pull request (pull-requests write).
+    required: true
+outputs:
+  breaking:
+    description: true when a library moved across a breaking version and the pull request was labelled, else false.
+    value: ${{ steps.moves.outputs.breaking }}
+
+runs:
+  using: composite
+  steps:
+    - name: Label breaking library moves
+      id: moves
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        PR_URL: ${{ inputs.pr-url }}
+        PACKAGES_USER: ${{ inputs.packages-user }}
+        PACKAGES_TOKEN: ${{ inputs.packages-token }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        moves_script="$GITHUB_ACTION_PATH/../release-lib/conventions-moves.sh"
+        pin_regex='s/^gradle-build-conventions *= *"([^"]+)".*/\1/p'
+        old=$(git show "${BASE_SHA}:gradle/libs.versions.toml" | sed -nE "$pin_regex")
+        new=$(sed -nE "$pin_regex" gradle/libs.versions.toml)
+        if [ -z "$old" ] || [ -z "$new" ]; then
+          echo "::error::No gradle-build-conventions pin found (old='${old}', new='${new}')."
+          exit 1
+        fi
+        if [ "$old" = "$new" ]; then
+          echo "The conventions pin did not change."
+          echo "breaking=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        base_url=https://maven.pkg.github.com/kelvSYC/gradle-build-conventions/com/kelvsyc/internal
+        work=$(mktemp -d)
+        for v in "$old" "$new"; do
+          curl -fsSL --retry 3 --retry-all-errors -u "${PACKAGES_USER}:${PACKAGES_TOKEN}" -o "$work/platform-$v.pom" "$base_url/platform/$v/platform-$v.pom"
+          curl -fsSL --retry 3 --retry-all-errors -u "${PACKAGES_USER}:${PACKAGES_TOKEN}" -o "$work/catalog-$v.toml" "$base_url/catalog/$v/catalog-$v.toml"
+          "$moves_script" versions "$work/platform-$v.pom" "$work/catalog-$v.toml" > "$work/versions-$v"
+        done
+        moves=$("$moves_script" breaking "$work/versions-$old" "$work/versions-$new")
+        if [ -z "$moves" ]; then
+          echo "No library moves across a breaking version between ${old} and ${new}."
+          echo "breaking=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        gh pr edit "$PR_URL" --add-label release:minor
+        {
+          echo "### Breaking library moves (${old} -> ${new})"
+          echo
+          echo '```'
+          echo "$moves"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        echo "breaking=true" >> "$GITHUB_OUTPUT"

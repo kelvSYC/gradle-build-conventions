@@ -244,6 +244,42 @@ jobs:
           api-dumps: '*/api/*.api'
           github-token: unused
 
+      # Neither case reaches the network: the pin is unchanged, or missing from the working tree.
+      - name: Prepare conventions-moves
+        id: pins
+        run: |
+          mkdir -p gradle
+          printf '[versions]\ngradle-build-conventions = "0.7.5"\n' > gradle/libs.versions.toml
+          git add gradle/libs.versions.toml
+          git commit -q -m pinned
+          echo "pinned=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo other > other.txt
+          git add other.txt
+          git commit -q -m same
+      - name: "conventions-moves: unchanged pin"
+        id: moves-same
+        uses: ./conventions/.github/actions/conventions-moves
+        with:
+          base-sha: ${{ steps.pins.outputs.pinned }}
+          pr-url: https://github.com/example/example/pull/1
+          packages-user: unused
+          packages-token: unused
+          github-token: unused
+      - name: Remove the pin
+        run: |
+          printf '[versions]\n' > gradle/libs.versions.toml
+          git commit -q -am nopin
+      - name: "conventions-moves: no pin (expected to fail)"
+        id: moves-nopin
+        continue-on-error: true
+        uses: ./conventions/.github/actions/conventions-moves
+        with:
+          base-sha: ${{ steps.pins.outputs.pinned }}
+          pr-url: https://github.com/example/example/pull/1
+          packages-user: unused
+          packages-token: unused
+          github-token: unused
+
       - name: Check the outcomes
         env:
           LABEL_MISSING: ${{ steps.label-missing.outcome }}
@@ -253,6 +289,8 @@ jobs:
           PLAN_LATEST: ${{ steps.plan.outputs.latest }}
           PLAN_TOO_LOW: ${{ steps.plan-too-low.outcome }}
           PLAN_TAKEN: ${{ steps.plan-taken.outcome }}
+          MOVES_SAME_BREAKING: ${{ steps.moves-same.outputs.breaking }}
+          MOVES_NOPIN: ${{ steps.moves-nopin.outcome }}
         run: |
           failed=0
           expect() {
@@ -265,4 +303,6 @@ jobs:
           expect "release-plan latest" v0.1.0 "$PLAN_LATEST"
           expect "release-plan with a bump below the requirement" failure "$PLAN_TOO_LOW"
           expect "release-plan when the tag exists" failure "$PLAN_TAKEN"
+          expect "conventions-moves with an unchanged pin" false "$MOVES_SAME_BREAKING"
+          expect "conventions-moves without a pin" failure "$MOVES_NOPIN"
           exit "$failed"
