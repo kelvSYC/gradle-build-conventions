@@ -3,10 +3,16 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
-      - '.github/**'
-      - '**/*.md'
-      - 'docs/**'
+    # In order, a later pattern overriding an earlier one: everything except .github/**, but the shared actions under
+    # .github/actions/** do release (consumers pin them to release tags), except the canary action, which only this
+    # repository's CI uses; Markdown and docs/ never do.
+    paths:
+      - '**'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '!.github/actions/canary/**'
+      - '!**/*.md'
+      - '!docs/**'
 
 # Two merges must not race on the same tag.
 concurrency: release
