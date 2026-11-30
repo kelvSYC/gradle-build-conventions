@@ -36,6 +36,23 @@ jobs:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Tests the shared release scripts (.github/actions/release-lib) behind the release-label, release-plan and
+  # conventions-moves actions. Each test builds its own git repositories, so the checkout needs no history.
+  release-actions:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run the release script tests
+        run: |
+          for t in .github/actions/release-lib/tests/*-test.sh; do
+            echo "== $t"
+            bash "$t"
+          done
+
   # Builds each consumer migrated to these conventions against this change, before it is released: the conventions
   # are published to Maven Local and the consumer's pin is pointed at them (.github/actions/canary and
   # .github/scripts/canary.sh). gradle-tools is built by the sharded job below.
@@ -118,3 +135,174 @@ jobs:
         run: |
           echo "gradle-tools shards: ${SHARDS_RESULT}"
           [ "${SHARDS_RESULT}" = "success" ]
+
+  # Runs the release actions against a fixture repository created in the job, without network access (gh is replaced
+  # by a stub). Composite actions run in the workspace root, so this repository is checked out under conventions/ and
+  # the fixture is the workspace itself. Steps expected to fail continue on error; the last step checks every outcome.
+  release-actions-smoke:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: conventions
+      - name: Create the fixture repository
+        id: fixture
+        run: |
+          git init -q .
+          echo conventions/ >> .git/info/exclude
+          git config user.name fixture
+          git config user.email fixture@example.invalid
+          mkdir -p lib/api
+          printf 'one\ntwo\n' > lib/api/lib.klib.api
+          git add -A
+          git commit -q -m base
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          printf 'one\nTWO\n' > lib/api/lib.klib.api
+          git commit -q -am breaking
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: "release-label: breaking change with release:minor"
+        uses: ./conventions/.github/actions/release-label
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          labels: '["release:minor"]'
+          api-dumps: '*/api/*.api'
+      - name: "release-label: breaking change without a label (expected to fail)"
+        id: label-missing
+        continue-on-error: true
+        uses: ./conventions/.github/actions/release-label
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          labels: '[]'
+          api-dumps: '*/api/*.api'
+      # The fixture's dumps are outside the default pathspec, so this passes only if api-dumps reached the script.
+      - name: "release-label: default api-dumps sees no change"
+        uses: ./conventions/.github/actions/release-label
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          labels: '[]'
+      - name: "release-label: labels that are not a JSON array (expected to fail)"
+        id: label-bad-json
+        continue-on-error: true
+        uses: ./conventions/.github/actions/release-label
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          labels: 'release:minor'
+          api-dumps: '*/api/*.api'
+
+      # gh is replaced by a stub that reports no pull request for any commit (every commit is a direct one), and origin
+      # is a local bare repository, so release-plan needs no network.
+      - name: Prepare release-plan
+        env:
+          BASE: ${{ steps.fixture.outputs.base }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/usr/bin/env bash\n[ "$1" = api ] && echo "[]"\n' > "$RUNNER_TEMP/bin/gh"
+          chmod +x "$RUNNER_TEMP/bin/gh"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          git init -q --bare "$RUNNER_TEMP/origin.git"
+          git remote add origin "$RUNNER_TEMP/origin.git"
+          git tag -a v0.1.0 -m v0.1.0 "$BASE"
+      # A breaking change on 0.x without labels: the API change raises the patch to a minor.
+      - name: "release-plan: auto"
+        id: plan
+        uses: ./conventions/.github/actions/release-plan
+        with:
+          sha: ${{ steps.fixture.outputs.head }}
+          api-dumps: '*/api/*.api'
+          github-token: unused
+      - name: "release-plan: bump below the requirement (expected to fail)"
+        id: plan-too-low
+        continue-on-error: true
+        uses: ./conventions/.github/actions/release-plan
+        with:
+          sha: ${{ steps.fixture.outputs.head }}
+          bump: patch
+          api-dumps: '*/api/*.api'
+          github-token: unused
+      - name: Push a v0.2.0 tag to origin
+        env:
+          HEAD: ${{ steps.fixture.outputs.head }}
+        run: |
+          git tag v0.2.0 "$HEAD"
+          git push -q origin refs/tags/v0.2.0
+          git tag -d v0.2.0
+      - name: "release-plan: the version's tag already exists (expected to fail)"
+        id: plan-taken
+        continue-on-error: true
+        uses: ./conventions/.github/actions/release-plan
+        with:
+          sha: ${{ steps.fixture.outputs.head }}
+          api-dumps: '*/api/*.api'
+          github-token: unused
+
+      # Neither case reaches the network: the pin is unchanged, or missing from the working tree.
+      - name: Prepare conventions-moves
+        id: pins
+        run: |
+          mkdir -p gradle
+          printf '[versions]\ngradle-build-conventions = "0.7.5"\n' > gradle/libs.versions.toml
+          git add gradle/libs.versions.toml
+          git commit -q -m pinned
+          echo "pinned=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo other > other.txt
+          git add other.txt
+          git commit -q -m same
+      - name: "conventions-moves: unchanged pin"
+        id: moves-same
+        uses: ./conventions/.github/actions/conventions-moves
+        with:
+          base-sha: ${{ steps.pins.outputs.pinned }}
+          pr-url: https://github.com/example/example/pull/1
+          packages-user: unused
+          packages-token: unused
+          github-token: unused
+      - name: Remove the pin
+        run: |
+          printf '[versions]\n' > gradle/libs.versions.toml
+          git commit -q -am nopin
+      - name: "conventions-moves: no pin (expected to fail)"
+        id: moves-nopin
+        continue-on-error: true
+        uses: ./conventions/.github/actions/conventions-moves
+        with:
+          base-sha: ${{ steps.pins.outputs.pinned }}
+          pr-url: https://github.com/example/example/pull/1
+          packages-user: unused
+          packages-token: unused
+          github-token: unused
+
+      - name: Check the outcomes
+        env:
+          LABEL_MISSING: ${{ steps.label-missing.outcome }}
+          LABEL_BAD_JSON: ${{ steps.label-bad-json.outcome }}
+          PLAN_VERSION: ${{ steps.plan.outputs.version }}
+          PLAN_BUMP: ${{ steps.plan.outputs.bump }}
+          PLAN_LATEST: ${{ steps.plan.outputs.latest }}
+          PLAN_TOO_LOW: ${{ steps.plan-too-low.outcome }}
+          PLAN_TAKEN: ${{ steps.plan-taken.outcome }}
+          MOVES_SAME_BREAKING: ${{ steps.moves-same.outputs.breaking }}
+          MOVES_NOPIN: ${{ steps.moves-nopin.outcome }}
+        run: |
+          failed=0
+          expect() {
+            if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "::error::$1: expected '$2', got '$3'"; failed=1; fi
+          }
+          expect "release-label without a label" failure "$LABEL_MISSING"
+          expect "release-label with bad labels" failure "$LABEL_BAD_JSON"
+          expect "release-plan version" v0.2.0 "$PLAN_VERSION"
+          expect "release-plan bump" minor "$PLAN_BUMP"
+          expect "release-plan latest" v0.1.0 "$PLAN_LATEST"
+          expect "release-plan with a bump below the requirement" failure "$PLAN_TOO_LOW"
+          expect "release-plan when the tag exists" failure "$PLAN_TAKEN"
+          expect "conventions-moves with an unchanged pin" false "$MOVES_SAME_BREAKING"
+          expect "conventions-moves without a pin" failure "$MOVES_NOPIN"
+          exit "$failed"

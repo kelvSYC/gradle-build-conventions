@@ -1,0 +1,79 @@
+name: Release plan
+description: >-
+  Plans the release of a commit: the next version after the latest vX.Y.Z tag, bumped by the largest of the release:*
+  labels of the pull requests merged since (first-parent commits) and of what the public-API change over that range
+  requires, or by an explicit bump, which may not be lower. Fails when there is nothing to release, the bump is too low
+  or the version's tag already exists locally or on origin. Writes the plan to the job summary. Run after
+  actions/checkout with fetch-depth 0; the consumer's workflow keeps its own main guard, build gate, tag, publish, tag
+  push and GitHub Release steps (and skips them for a dry run).
+inputs:
+  sha:
+    description: The commit to release.
+    required: true
+  bump:
+    description: auto (from the labels and the API change), patch, minor or major.
+    required: false
+    default: auto
+  api-dumps:
+    description: >-
+      The public-API dumps, as a git :(glob) pathspec without the prefix. A pathspec matching no file gives a warning.
+    required: false
+    default: 'cores/*/api/*.api'
+  github-token:
+    description: A token that can read the repository's pull requests (pull-requests read).
+    required: true
+outputs:
+  version:
+    description: The version to release, as vX.Y.Z.
+    value: ${{ steps.plan.outputs.version }}
+  bump:
+    description: The bump applied (patch, minor or major).
+    value: ${{ steps.plan.outputs.bump }}
+  latest:
+    description: The latest vX.Y.Z tag before this release, or empty.
+    value: ${{ steps.plan.outputs.latest }}
+
+runs:
+  using: composite
+  steps:
+    - name: Plan the release
+      id: plan
+      shell: bash
+      env:
+        SHA: ${{ inputs.sha }}
+        BUMP: ${{ inputs.bump }}
+        API_DUMPS: ${{ inputs.api-dumps }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        # Outside the checkout: an untracked file would make the semver version +dirty.
+        plan="$RUNNER_TEMP/release-plan.txt"
+        rc=0
+        "$GITHUB_ACTION_PATH/../release-lib/release-plan.sh" "$SHA" "$BUMP" > "$plan" 2> "$plan.err" || rc=$?
+        cat "$plan"
+        # Warnings (such as an api-dumps pathspec matching nothing) are shown on success too.
+        cat "$plan.err" >&2
+        if [ "$rc" -ne 0 ]; then
+          echo "::error::No release: $(tr '\n' ' ' < "$plan.err")"
+          exit "$rc"
+        fi
+        version=$(sed -n 's/^version=//p' "$plan")
+        bump=$(sed -n 's/^bump=//p' "$plan")
+        latest=$(sed -n 's/^latest=//p' "$plan")
+        if ! printf '%s' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+          echo "::error::The plan produced no valid version: '$version'."
+          exit 1
+        fi
+        if git rev-parse -q --verify "refs/tags/$version" >/dev/null || [ -n "$(git ls-remote --tags origin "refs/tags/$version")" ]; then
+          echo "::error::Tag $version already exists."
+          exit 1
+        fi
+        {
+          echo "### Release $version"
+          echo
+          echo '```'
+          cat "$plan"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "bump=$bump" >> "$GITHUB_OUTPUT"
+        echo "latest=$latest" >> "$GITHUB_OUTPUT"
