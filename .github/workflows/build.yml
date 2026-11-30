@@ -36,6 +36,23 @@ jobs:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Tests the shared release scripts (.github/actions/release-lib) behind the release-label, release-plan and
+  # conventions-moves actions. Each test builds its own git repositories, so the checkout needs no history.
+  release-actions:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run the release script tests
+        run: |
+          for t in .github/actions/release-lib/tests/*-test.sh; do
+            echo "== $t"
+            bash "$t"
+          done
+
   # Builds each consumer migrated to these conventions against this change, before it is released: the conventions
   # are published to Maven Local and the consumer's pin is pointed at them (.github/actions/canary and
   # .github/scripts/canary.sh). gradle-tools is built by the sharded job below.
