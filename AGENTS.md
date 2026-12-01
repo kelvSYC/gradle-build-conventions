@@ -70,7 +70,7 @@ Publishing credentials, here and in the `github-publishing` convention, are decl
 
 ## Versioning and releases
 
-Versions come from git tags via the semver settings plugin; on a tagged commit the version is the bare tag version. `.github/workflows/release.yml` runs on every push to `main` (skipped when only `.github/**` other than the shared actions in `.github/actions/**`, `**/*.md` or `docs/**` changed; the internal `.github/actions/canary/**` does not release either), and releases the pushed commit in this order:
+Versions come from git tags via the semver settings plugin; on a tagged commit the version is the bare tag version. `.github/workflows/release.yml` runs on every push to `main` (skipped when only `.github/**` other than the shared actions in `.github/actions/**`, `**/*.md`, `docs/**` or the root `LICENSE` changed; the internal `.github/actions/canary/**` does not release either), and releases the pushed commit in this order:
 
 1. Reuse a `vMAJOR.MINOR.PATCH` tag already on the commit (for instance one pushed by hand), or else compute the next version from the latest such tag and create an annotated tag **locally only**.
 2. Run `./gradlew check`, then `./gradlew publish` as a separate invocation (with the configuration cache, tasks of one invocation run in parallel, so `check publish` would not hold publishing back until every check passed). Semver reads the local tag, so the bare release version is published.

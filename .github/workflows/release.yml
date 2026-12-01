@@ -5,7 +5,7 @@ on:
       - main
     # In order, a later pattern overriding an earlier one: everything except .github/**, but the shared actions under
     # .github/actions/** do release (consumers pin them to release tags), except the canary action, which only this
-    # repository's CI uses; Markdown and docs/ never do.
+    # repository's CI uses; Markdown, docs/ and the root LICENSE never do.
     paths:
       - '**'
       - '!.github/**'
@@ -13,6 +13,7 @@ on:
       - '!.github/actions/canary/**'
       - '!**/*.md'
       - '!docs/**'
+      - '!LICENSE'
 
 # Two merges must not race on the same tag.
 concurrency: release
