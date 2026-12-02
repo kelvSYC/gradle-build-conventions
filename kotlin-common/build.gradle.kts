@@ -25,6 +25,14 @@ dependencies {
     // The dependency license check's plugin. `implementation`: consumers configure it only in build scripts, where the
     // kinds' application supplies the `licensee` accessor, so no consumer compiles against it.
     implementation(libs.licensee.plugin)
+    constraints {
+        // licensee reaches plexus-utils 3.6.0 through maven-model-builder, putting it on every consumer's build
+        // script classpath, switch on or off. The constraint is published in the module metadata, so consumers resolve
+        // the patched version.
+        implementation(libs.plexus.utils) {
+            because("CVE-2025-67030 (GHSA-6fmv-xxpf-w3cw): plexus-utils before 3.6.1 has a directory traversal in Expand")
+        }
+    }
 }
 
 // Embeds this build's version and the compiler Kotlin version, so the plugins need nothing from the consumer's catalog.
