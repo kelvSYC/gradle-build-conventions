@@ -48,6 +48,9 @@ gradlex-reproducible-builds-plugin = "org.gradlex:reproducible-builds:1.1"
 kotlin-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin" } # version from BOM 'kotlin-gradle-plugins-bom'
 kover-plugin = { module = "org.jetbrains.kotlinx:kover-gradle-plugin", version.ref = "kover" }
 licensee-plugin = "app.cash.licensee:licensee-gradle-plugin:1.14.1"
+# Pulled in at 3.6.0 (CVE-2025-67030) by licensee-plugin through org.apache.maven:maven-model-builder; kotlin-common
+# constrains it here. Stays on 3.x: 4.x moved the XML classes Maven 3.9's model reads into plexus-xml.
+plexus-utils = "org.codehaus.plexus:plexus-utils:3.6.4"
 
 # API Dependencies
 commons-collections4 = "org.apache.commons:commons-collections4:4.6.0"
