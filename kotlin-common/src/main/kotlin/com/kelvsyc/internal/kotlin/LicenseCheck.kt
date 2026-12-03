@@ -98,6 +98,7 @@ private val ALLOWED_LICENSES = listOf(
 private val ALLOWED_URLS = mapOf(
     "https://aws.amazon.com/apache2.0" to "Apache-2.0, verified by hand: the AWS SDK for Java v2 is Apache-2.0 (github.com/aws/aws-sdk-java-v2/blob/master/LICENSE.txt)",
     "https://github.com/googleapis/google-cloud-java/blob/main/LICENSE" to "Apache-2.0, verified by hand: the repository LICENSE of google-cloud-java",
+    "https://www.antlr.org/license.html" to "BSD-3-Clause, verified by hand: the URL is the ANTLR 4 license, the three-clause BSD text; the antlr4-master POM (parent of antlr4-runtime) names it BSD-3-Clause, as does the repository LICENSE.txt of ANTLR 4",
     "https://golang.org/LICENSE" to "BSD-3-Clause, verified by hand: re2j carries the Go project's BSD-3-Clause license",
     "https://github.com/jopenlibs/vault-java-driver/blob/master/README.md#license" to "MIT, verified by hand: the license section of the vault-java-driver README",
     "https://github.com/javaee/javax.annotation/blob/master/LICENSE" to "CDDL-1.1, verified by hand: javax.annotation-api is dual-licensed, CDDL-1.1 elected (the other option is GPLv2 with Classpath Exception)",
