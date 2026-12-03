@@ -20,6 +20,9 @@ dependencies {
     // The `kotlin-dsl` plugin the plugin kind applies, at the version the Gradle building this repository expects. The
     // catalog's `gradle` equals that Gradle (checkToolchainVersions), and consumers' wrappers follow it.
     implementation("org.gradle.kotlin:gradle-kotlin-dsl-plugins:$expectedKotlinDslPluginsVersion")
+    // The sam-with-receiver compiler plugin the library kind applies for implicit receivers. Like the Kotlin Gradle
+    // plugin it must be exactly the catalog's `kotlin`, which is also the version `kotlin-dsl` brings it at.
+    implementation("org.jetbrains.kotlin:kotlin-sam-with-receiver:${libs.versions.kotlin.get()}")
     // Dependency Analysis rules, the Kotlin toolchain checks and KotlinConventions. It brings the Dependency Analysis
     // plugin.
     implementation(project(":kotlin-common"))

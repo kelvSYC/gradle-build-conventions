@@ -18,7 +18,8 @@ import org.gradle.kotlin.dsl.gradleKotlinDsl
  * build. With `maven-publish` applied (before or after this plugin) it registers a `maven` publication of the `java`
  * component. With `com.kelvsyc.kotlin.abiValidation=true` it turns on ABI validation ([configureAbiValidation]). With
  * `com.kelvsyc.licenseCheck=true` it checks dependency licenses, ignoring what Gradle supplies at run time
- * ([configureLicenseCheck]).
+ * ([configureLicenseCheck]). With `com.kelvsyc.gradle.samWithReceiver=true`, lambdas passed as a Gradle `Action` take
+ * its argument as receiver, as under `kotlin-dsl` ([configureImplicitReceiver]).
  */
 class KotlinGradleLibraryPlugin : Plugin<Project> {
     override fun apply(project: Project) {
@@ -28,6 +29,7 @@ class KotlinGradleLibraryPlugin : Plugin<Project> {
         project.pluginManager.apply("org.jetbrains.kotlin.jvm")
 
         project.configureGradleKind()
+        project.configureImplicitReceiver(kotlinDsl = false)
         project.configureAbiValidation()
         project.configureLicenseCheck(runsInsideGradle = true)
 
