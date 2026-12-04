@@ -5,7 +5,7 @@ dokkatoo = "2.4.0"
 # here to the latest patched releases to close the corresponding Dependabot alerts.
 freemarker = "2.3.35"
 # Groovy and groovy-sql release together; one version per line keeps each pair of catalog entries in step.
-groovy = "6.0.0"
+groovy = "6.0.1"
 groovy3 = "3.0.25"
 # The Gradle version these conventions are built and tested with; consumers' wrappers follow it. Must equal this
 # repository's wrapper version (checked by `checkToolchainVersions`).
@@ -171,7 +171,7 @@ kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-c
 moshi = { module = "com.squareup.moshi:moshi", version.ref = "moshi" }
 pkl-core = "org.pkl-lang:pkl-core:0.33.1"
 moshi-kotlin = { module = "com.squareup.moshi:moshi-kotlin", version.ref = "moshi" }
-mockk = "io.mockk:mockk:1.14.12"
+mockk = "io.mockk:mockk:1.14.13"
 msgpack-core = "org.msgpack:msgpack-core:0.9.12"
 okio = "com.squareup.okio:okio:3.18.2"
 okhttp = { module = "com.squareup.okhttp3:okhttp" } # version from BOM 'okhttp-bom'
