@@ -34,6 +34,7 @@ dependencies {
         api(libs.azure.resourcemanager.appcontainers)
         api(libs.commons.collections4)
         api(libs.commons.lang)
+        api(libs.dotenv.java)
         api(libs.freemarker)
         api(libs.httpclient5)
         api(libs.jsoup)
@@ -44,6 +45,8 @@ dependencies {
         api(libs.okio)
         api(libs.pkl.core)
         api(libs.snakeyaml.engine)
+        api(libs.tomlj)
+        api(libs.typesafe.config)
         api(libs.vault.java.driver)
         api(libs.woodstox)
     }

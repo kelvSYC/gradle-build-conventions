@@ -76,6 +76,11 @@ groovy-ant3 = { module = "org.codehaus.groovy:groovy-ant", version.ref = "groovy
 groovy-ant = { module = "org.apache.groovy:groovy-ant", version.ref = "groovy" }
 kotlinx-datetime = "org.jetbrains.kotlinx:kotlinx-datetime:0.8.0"
 snakeyaml-engine = "org.snakeyaml:snakeyaml-engine:3.2"
+# Config-format parsers (TOML, dotenv, HOCON). tomlj 2.x bundles a relocated ANTLR runtime, so it brings no
+# antlr4-runtime; org.tomlj:tomlj-antlr is the variant that depends on it.
+tomlj = "org.tomlj:tomlj:2.2.0"
+dotenv-java = "io.github.cdimascio:dotenv-java:3.2.0"
+typesafe-config = "com.typesafe:config:1.4.10"
 artifactory-client-api = "org.jfrog.artifactory.client:artifactory-java-client-api:2.21.2"
 artifactory-client-impl = "org.jfrog.artifactory.client:artifactory-java-client-services:2.21.2"
 azure-core = { module = "com.azure:azure-core" } # version from BOM 'azure-sdk-bom'

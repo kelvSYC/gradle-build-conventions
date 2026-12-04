@@ -649,7 +649,8 @@ class KotlinConventionPluginsTest {
      * A fixture of one project applying [plugins] (versionless IDs), with a source file in [sourceSet], the license
      * check switch set to [property] (absent when null), the build script lines [dependencies] in a `dependencies`
      * block and [buildScriptBody] after it. Its `fabricated-repository` (for group `com.example` only) holds
-     * `mit-lib`, `gpl-lib`, `lgpl-lib` and `bare-lib` (no license), all at 1.0.
+     * `mit-lib`, `gpl-lib`, `lgpl-lib`, `bare-lib` (no license) and `antlr-lib` (the license metadata of
+     * `org.antlr:antlr4-runtime`, whose URL licensee cannot map), all at 1.0.
      */
     private fun licenseFixture(
         name: String,
@@ -685,6 +686,13 @@ class KotlinConventionPluginsTest {
             "GNU Lesser General Public License v2.1" to "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt",
         )
         fabricateModule(repository, "com.example", "bare-lib", "1.0")
+        fabricateModule(
+            repository,
+            "com.example",
+            "antlr-lib",
+            "1.0",
+            "BSD-3-Clause" to "https://www.antlr.org/license.html",
+        )
         return dir
     }
 
@@ -736,6 +744,26 @@ class KotlinConventionPluginsTest {
         assertFalse(artifacts.contains("\"platform\""), artifacts)
         // Unused shared entries are not logged.
         assertFalse(result.output.contains("https://golang.org/LICENSE"), result.output)
+    }
+
+    /** A license URL licensee cannot map is allowed by the shared policy's mapping, with its reason. */
+    @Test
+    fun licenseCheckSharedUrlMapping() {
+        val dir = licenseFixture(
+            "license-url-mapping",
+            listOf(JVM_LIBRARY),
+            "main",
+            "true",
+            dependencies = """    implementation("com.example:antlr-lib:1.0")""",
+        )
+        val result = buildTwice(dir, "check")
+        assertEquals(TaskOutcome.SUCCESS, result.task(":licensee")?.outcome, result.output)
+        val validation = File(dir, "build/reports/licensee").walk().filter { it.name == "validation.txt" }
+            .joinToString("\n") { it.readText() }
+        assertTrue(
+            validation.contains("Unknown license URL 'https://www.antlr.org/license.html' allowed because BSD-3-Clause"),
+            validation,
+        )
     }
 
     @Test
