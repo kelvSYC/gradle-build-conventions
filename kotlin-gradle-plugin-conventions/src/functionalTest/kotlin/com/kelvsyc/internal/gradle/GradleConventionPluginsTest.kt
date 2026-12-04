@@ -610,6 +610,117 @@ class GradleConventionPluginsTest {
         assertFalse(tasks.contains("checkLicenseExceptions"), tasks)
     }
 
+    // Implicit receivers --------------------------------------------------------------------------------------------
+
+    /**
+     * Gradle `Action` lambdas in `main`, `test` and a `functionalTest` suite: `plugin` (plugin kind) and `off`
+     * (library) in a build without the switch, `on` (library) in an included build with it. `plugin` and `on` use the
+     * argument as receiver, `off` as `it`. Each source set registers a task and obtains a `ValueSource` through such lambdas, as
+     * gradle-tools' cores do.
+     */
+    private val receivers: File by lazy {
+        val project = { kind: String ->
+            """
+            |plugins {
+            |    id("com.kelvsyc.internal.$kind")
+            |}
+            |
+            |testing.suites.register<JvmTestSuite>("functionalTest") {
+            |    dependencies {
+            |        compileOnly(gradleApi())
+            |        implementation("org.jetbrains.kotlin:kotlin-stdlib")
+            |    }
+            |}
+            """.trimMargin()
+        }
+        val sources = { dir: String, receiver: Boolean ->
+            listOf("main", "test", "functionalTest").associate { sourceSet ->
+                val suffix = sourceSet.replaceFirstChar { it.uppercase() }
+                "$dir/src/$sourceSet/kotlin/com/example/Actions$suffix.kt" to actionsSource(suffix, receiver)
+            }
+        }
+        fixture(
+            "receivers",
+            settingsBody = """
+                |include("plugin", "off")
+                |includeBuild("on")
+            """.trimMargin(),
+            buildScript = """
+                |plugins {
+                |    id("com.kelvsyc.internal.kotlin-gradle-library") apply false
+                |    id("com.kelvsyc.internal.kotlin-gradle-plugin") apply false
+                |}
+            """.trimMargin(),
+            files = mapOf(
+                "plugin/build.gradle.kts" to project("kotlin-gradle-plugin"),
+                "off/build.gradle.kts" to project("kotlin-gradle-library"),
+                "on/settings.gradle.kts" to settingsScript("on"),
+                "on/gradle.properties" to "$SAM_WITH_RECEIVER_PROPERTY=true\n",
+                "on/build.gradle.kts" to project("kotlin-gradle-library"),
+            ) + sources("plugin", true) + sources("off", false) + sources("on", true),
+        )
+    }
+
+    /** Kotlin registering a task and obtaining a `ValueSource` through `Action` lambdas, with or without receivers. */
+    private fun actionsSource(suffix: String, receiver: Boolean): String {
+        val self = if (receiver) "" else "it."
+        val doLast = if (receiver) {
+            "doLast { logger.lifecycle(\"hello\") }"
+        } else {
+            "it.doLast { task -> task.logger.lifecycle(\"hello\") }"
+        }
+        return """
+            |package com.example
+            |
+            |import org.gradle.api.Project
+            |import org.gradle.api.provider.Property
+            |import org.gradle.api.provider.Provider
+            |import org.gradle.api.provider.ValueSource
+            |import org.gradle.api.provider.ValueSourceParameters
+            |
+            |abstract class Echo$suffix : ValueSource<String, Echo$suffix.Parameters> {
+            |    interface Parameters : ValueSourceParameters {
+            |        val text: Property<String>
+            |    }
+            |
+            |    override fun obtain(): String? = parameters.text.orNull
+            |}
+            |
+            |fun echo$suffix(project: Project, text: String): Provider<String> =
+            |    project.providers.of(Echo$suffix::class.java) { ${self}parameters.text.set(text) }
+            |
+            |fun registerHello$suffix(project: Project) = project.tasks.register("hello$suffix") {
+            |    ${self}description = "Says hello"
+            |    $doLast
+            |}
+        """.trimMargin()
+    }
+
+    @Test
+    fun implicitReceiverCompilesEverySourceSet() {
+        val tasks = listOf(":plugin", ":off", ":on").flatMap { project ->
+            listOf("compileKotlin", "compileTestKotlin", "compileFunctionalTestKotlin").map { "$project:$it" }
+        }
+        val result = buildTwice(receivers, *tasks.toTypedArray())
+        for (task in tasks) {
+            assertEquals(TaskOutcome.SUCCESS, result.task(task)?.outcome, "$task\n${result.output}")
+        }
+    }
+
+    @Test
+    fun implicitReceiverInvalidValueFails() {
+        val dir = fixture(
+            "receivers-invalid",
+            buildScript = "plugins {\n    id(\"com.kelvsyc.internal.kotlin-gradle-library\")\n}\n",
+            gradleProperties = "$SAM_WITH_RECEIVER_PROPERTY=yes\n",
+        )
+        val output = failTwice(dir, "help").output
+        assertTrue(
+            output.contains("yes is not a supported value for $SAM_WITH_RECEIVER_PROPERTY; use true or false"),
+            output,
+        )
+    }
+
     // Helpers ---------------------------------------------------------------------------------------------------------
 
     private class Fixture(val dir: File, val result: BuildResult)
@@ -714,6 +825,8 @@ class GradleConventionPluginsTest {
         const val ABI_PROPERTY = "com.kelvsyc.kotlin.abiValidation"
 
         const val LICENSE_PROPERTY = "com.kelvsyc.licenseCheck"
+
+        const val SAM_WITH_RECEIVER_PROPERTY = "com.kelvsyc.gradle.samWithReceiver"
 
         const val MOCKK_VERSION = "1.14.12"
 

@@ -17,7 +17,9 @@ import org.gradle.kotlin.dsl.gradleKotlinDsl
  * only. Unit tests compile and run against the Gradle running the build. `java-gradle-plugin` publishes the plugin
  * (`pluginMaven` and a marker per plugin). With `com.kelvsyc.kotlin.abiValidation=true` it turns on ABI validation
  * ([configureAbiValidation]). With `com.kelvsyc.licenseCheck=true` it checks dependency licenses, ignoring what Gradle
- * supplies at run time ([configureLicenseCheck]).
+ * supplies at run time ([configureLicenseCheck]). Lambdas passed as a Gradle `Action` always take its argument as
+ * receiver: `kotlin-dsl` configures the sam-with-receiver compiler plugin for every compilation
+ * ([configureImplicitReceiver]).
  */
 class KotlinGradlePluginPlugin : Plugin<Project> {
     override fun apply(project: Project) {
@@ -32,6 +34,7 @@ class KotlinGradlePluginPlugin : Plugin<Project> {
         }
 
         project.configureGradleKind()
+        project.configureImplicitReceiver(kotlinDsl = true)
         project.configureAbiValidation()
         project.configureLicenseCheck(runsInsideGradle = true)
 
