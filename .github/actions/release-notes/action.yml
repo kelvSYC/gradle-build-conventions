@@ -1,0 +1,70 @@
+name: Release notes
+description: >-
+  Assembles a release's notes from the descriptions of the pull requests it releases (their Release notes sections,
+  read when it runs): New component bullets for components added since the previous tag, the bullets grouped by
+  component, the pull requests without notes by title, an Upgrading section, the dependency updates on one line, and
+  the Full Changelog link. Writes the Markdown to a file (output path) and to the job summary. Run after
+  actions/checkout with fetch-depth 0 and release-plan, whose version, latest and prs outputs it takes.
+inputs:
+  sha:
+    description: The released commit.
+    required: true
+  version:
+    description: The version released, as vX.Y.Z (release-plan's version).
+    required: true
+  previous-tag:
+    description: The previous vX.Y.Z tag (release-plan's latest), empty for a first release.
+    required: false
+    default: ''
+  prs:
+    description: The released pull requests' numbers, whitespace-separated in merge order (release-plan's prs).
+    required: true
+  github-token:
+    description: A token that can read the repository's pull requests (pull-requests read).
+    required: true
+  component-roots:
+    description: >-
+      The component directories, as whitespace-separated globs (a * matching within one path segment); a component's
+      name, as bullets tag it, is its directory's last segment.
+    required: false
+    default: 'cores/*'
+outputs:
+  path:
+    description: The file holding the release notes (Markdown), for gh release create --notes-file.
+    value: ${{ steps.notes.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Assemble the release notes
+      id: notes
+      shell: bash
+      env:
+        SHA: ${{ inputs.sha }}
+        VERSION: ${{ inputs.version }}
+        PREVIOUS: ${{ inputs.previous-tag }}
+        PRS: ${{ inputs.prs }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        COMPONENT_ROOTS: ${{ inputs.component-roots }}
+      run: |
+        # Outside the checkout: an untracked file would make the semver version +dirty.
+        work="$RUNNER_TEMP/release-notes"
+        mkdir -p "$work"
+        : > "$work/prs.jsonl"
+        for number in $PRS; do
+          if ! printf '%s' "$number" | grep -Eq '^[0-9]+$'; then
+            echo "::error::prs must be pull request numbers, not: $PRS"
+            exit 2
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$number" >> "$work/prs.jsonl"
+        done
+        jq -s . "$work/prs.jsonl" > "$work/prs.json"
+        notes="$work/release-notes.md"
+        "$GITHUB_ACTION_PATH/../release-lib/release-notes.sh" "$SHA" "$PREVIOUS" "$VERSION" "$work/prs.json" > "$notes"
+        {
+          echo "### Release notes for $VERSION"
+          echo
+          cat "$notes"
+          echo
+        } >> "$GITHUB_STEP_SUMMARY"
+        echo "path=$notes" >> "$GITHUB_OUTPUT"

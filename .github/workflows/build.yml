@@ -198,16 +198,34 @@ jobs:
           labels: 'release:minor'
           api-dumps: '*/api/*.api'
 
-      # gh is replaced by a stub that reports no pull request for any commit (every commit is a direct one), and origin
-      # is a local bare repository, so release-plan needs no network.
+      # gh is replaced by a stub serving `gh api repos/<owner>/<repo>/<path>` from $GH_STUB_DIR/<path, / as ->.json,
+      # else [] (a commit without a pull request is a direct one), and origin is a local bare repository, so the
+      # actions need no network. The head commit is the merge of pull request 1 (release:minor, with notes); pull
+      # request 2 has no notes.
       - name: Prepare release-plan
         env:
           BASE: ${{ steps.fixture.outputs.base }}
+          HEAD: ${{ steps.fixture.outputs.head }}
         run: |
-          mkdir -p "$RUNNER_TEMP/bin"
-          printf '#!/usr/bin/env bash\n[ "$1" = api ] && echo "[]"\n' > "$RUNNER_TEMP/bin/gh"
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/gh"
+          cat > "$RUNNER_TEMP/bin/gh" <<'EOF'
+          #!/usr/bin/env bash
+          [ "$1" = api ] || { echo "gh stub: unsupported: $*" >&2; exit 1; }
+          path=""
+          for arg in "$@"; do case "$arg" in repos/*) path="$arg" ;; esac; done
+          file="$GH_STUB_DIR/$(printf '%s' "${path#repos/*/*/}" | tr / -).json"
+          if [ -f "$file" ]; then cat "$file"; else echo '[]'; fi
+          EOF
           chmod +x "$RUNNER_TEMP/bin/gh"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "GH_STUB_DIR=$RUNNER_TEMP/gh" >> "$GITHUB_ENV"
+          echo '[{"number":1,"merged_at":"2026-12-01T00:00:00Z","labels":[{"name":"release:minor"}]}]' \
+            > "$RUNNER_TEMP/gh/commits-$HEAD-pulls.json"
+          jq -n '{number: 1, title: "Change lib", user: {login: "someone"}, labels: [{name: "release:minor"}],
+                  body: "## Release notes\n- [lib] **Breaking:** `two` is now `TWO`\n### Upgrading\n- [lib] Use `TWO`"}' \
+            > "$RUNNER_TEMP/gh/pulls-1.json"
+          jq -n '{number: 2, title: "Tidy up", user: {login: "someone"}, labels: [], body: "No notes here."}' \
+            > "$RUNNER_TEMP/gh/pulls-2.json"
           git init -q --bare "$RUNNER_TEMP/origin.git"
           git remote add origin "$RUNNER_TEMP/origin.git"
           git tag -a v0.1.0 -m v0.1.0 "$BASE"
@@ -243,6 +261,46 @@ jobs:
           sha: ${{ steps.fixture.outputs.head }}
           api-dumps: '*/api/*.api'
           github-token: unused
+
+      # The fixture's component is lib, outside the default component roots, so these pass only if component-roots
+      # reached the scripts.
+      - name: "release-notes-check: Breaking notes with release:minor and Upgrading"
+        uses: ./conventions/.github/actions/release-notes-check
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          pr-number: '1'
+          github-token: unused
+          component-roots: '*'
+      - name: "release-notes-check: default component roots, lib is no component (expected to fail)"
+        id: notes-check-roots
+        continue-on-error: true
+        uses: ./conventions/.github/actions/release-notes-check
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          pr-number: '1'
+          github-token: unused
+      - name: "release-notes-check: no notes (expected to fail)"
+        id: notes-check-missing
+        continue-on-error: true
+        uses: ./conventions/.github/actions/release-notes-check
+        with:
+          base-sha: ${{ steps.fixture.outputs.base }}
+          head-sha: ${{ steps.fixture.outputs.head }}
+          pr-number: '2'
+          github-token: unused
+          component-roots: '*'
+      - name: "release-notes: assemble"
+        id: notes
+        uses: ./conventions/.github/actions/release-notes
+        with:
+          sha: ${{ steps.fixture.outputs.head }}
+          version: ${{ steps.plan.outputs.version }}
+          previous-tag: ${{ steps.plan.outputs.latest }}
+          prs: ${{ steps.plan.outputs.prs }} 2
+          github-token: unused
+          component-roots: '*'
 
       # Neither case reaches the network: the pin is unchanged, or missing from the working tree.
       - name: Prepare conventions-moves
@@ -289,6 +347,10 @@ jobs:
           PLAN_LATEST: ${{ steps.plan.outputs.latest }}
           PLAN_TOO_LOW: ${{ steps.plan-too-low.outcome }}
           PLAN_TAKEN: ${{ steps.plan-taken.outcome }}
+          PLAN_PRS: ${{ steps.plan.outputs.prs }}
+          NOTES_CHECK_ROOTS: ${{ steps.notes-check-roots.outcome }}
+          NOTES_CHECK_MISSING: ${{ steps.notes-check-missing.outcome }}
+          NOTES_PATH: ${{ steps.notes.outputs.path }}
           MOVES_SAME_BREAKING: ${{ steps.moves-same.outputs.breaking }}
           MOVES_NOPIN: ${{ steps.moves-nopin.outcome }}
         run: |
@@ -303,6 +365,20 @@ jobs:
           expect "release-plan latest" v0.1.0 "$PLAN_LATEST"
           expect "release-plan with a bump below the requirement" failure "$PLAN_TOO_LOW"
           expect "release-plan when the tag exists" failure "$PLAN_TAKEN"
+          expect "release-plan prs" 1 "$PLAN_PRS"
+          expect "release-notes-check with the default component roots" failure "$NOTES_CHECK_ROOTS"
+          expect "release-notes-check without notes" failure "$NOTES_CHECK_MISSING"
+          notes="$(cat "$NOTES_PATH" 2>/dev/null || true)"
+          expect "release-notes" "## What's Changed
+          * [lib] **Breaking:** \`two\` is now \`TWO\`
+
+          ### Other changes
+          * Tidy up (#2)
+
+          ## Upgrading from v0.1.0
+          * [lib] Use \`TWO\`
+
+          **Full Changelog**: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/v0.1.0...v0.2.0" "$notes"
           expect "conventions-moves with an unchanged pin" false "$MOVES_SAME_BREAKING"
           expect "conventions-moves without a pin" failure "$MOVES_NOPIN"
           exit "$failed"
