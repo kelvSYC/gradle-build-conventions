@@ -60,13 +60,110 @@ The extension also overrides `url`, `scm { url; connection; developerConnection 
 
 ## Consumer guidance: release actions
 
-Three composite actions automate consumers' release decisions; each consumer keeps its own workflow files (triggers, permissions, gates, publishing) and calls them as steps. Reference them pinned to a full SHA with the release tag as a comment, `uses: kelvSYC/gradle-build-conventions/.github/actions/<name>@<sha> # vX.Y.Z`. They pass every input to their scripts through `env:`, take tokens only as inputs, and need `bash`, `git`, `jq`, `gh` and `curl` (all on `ubuntu-latest`). Every action that diffs the public API takes `api-dumps`, the dumps as a git `:(glob)` pathspec without the prefix (default `cores/*/api/*.api`, which matches `.api` and `.klib.api` dumps); a pathspec matching no file warns, since every change would then count as none.
+Five composite actions automate consumers' release decisions and notes; each consumer keeps its own workflow files (triggers, permissions, gates, publishing) and calls them as steps. Reference them pinned to a full SHA with the release tag as a comment, `uses: kelvSYC/gradle-build-conventions/.github/actions/<name>@<sha> # vX.Y.Z`. They pass every input to their scripts through `env:`, take tokens only as inputs, and need `bash`, `git`, `jq`, `gh` and `curl` (all on `ubuntu-latest`). Every action that diffs the public API takes `api-dumps`, the dumps as a git `:(glob)` pathspec without the prefix (default `cores/*/api/*.api`, which matches `.api` and `.klib.api` dumps); a pathspec matching no file warns, since every change would then count as none.
 
 - `release-label` (inputs `base-sha`, `head-sha`, `labels`, `api-dumps`): fails when the pull request's `release:*` labels are below the bump its own public-API change requires, measured from the merge base. While the latest `vX.Y.Z` tag is 0.x, an additive change needs no label and a breaking one `release:minor` (`release:major` counts as minor); from 1.0.0, additive needs `release:minor` and breaking `release:major`. `labels` is `${{ toJSON(github.event.pull_request.labels.*.name) }}`; anything but a JSON array of strings fails. Run it on `pull_request` to `main` (`opened`, `synchronize`, `reopened`, `labeled`, `unlabeled`) after `actions/checkout` with `fetch-depth: 0`, in a job named `release-label`, the required check.
-- `release-plan` (inputs `sha`, `bump` = `auto`|`patch`|`minor`|`major`, `api-dumps`, `github-token` with pull-requests read; outputs `version`, `bump`, `latest`): the next version after the latest `vX.Y.Z` tag, bumped by the largest of the labels of the pull requests merged since (first-parent commits) and of the API change over that range, or by `bump`, which may not be lower. It fails when there is nothing to release, the bump is too low or the version's tag exists, and writes the plan to the job summary. The consumer's `release.yml` keeps the `main` guard and build gate before it, and the tag, publish, tag push and `gh release create` after it (skipped for a dry run).
+- `release-plan` (inputs `sha`, `bump` = `auto`|`patch`|`minor`|`major`, `api-dumps`, `github-token` with pull-requests read; outputs `version`, `bump`, `latest`, `prs`, the merged pull requests' numbers oldest first): the next version after the latest `vX.Y.Z` tag, bumped by the largest of the labels of the pull requests merged since (first-parent commits) and of the API change over that range, or by `bump`, which may not be lower. It fails when there is nothing to release, the bump is too low or the version's tag exists, and writes the plan to the job summary. The consumer's `release.yml` keeps the `main` guard and build gate before it, and the tag, publish, tag push and `gh release create` after it (skipped for a dry run).
 - `conventions-moves` (inputs `base-sha`, `pr-url`, `packages-user`, `packages-token` with packages read, `github-token` with pull-requests write; output `breaking`): on a gradle-build-conventions bump pull request, reads the old (at `base-sha`) and new (working tree) pins in `gradle/libs.versions.toml`, compares both releases' platform POM and catalog, and labels the pull request `release:minor` when a library moves across a breaking version (a major change, a minor change on 0.x or from a pre-release). Call it from the consumer's `conventions-bump.yml`, after checking out the pull request's head with `fetch-depth: 0`, before enabling auto-merge.
+- `release-notes-check` (inputs `base-sha`, `head-sha`, `pr-number`, `github-token` with pull-requests read, `component-roots`): fails when the pull request's description breaks the release-notes convention (below), and warns on a component whose main sources change without a bullet tagging it. Run it on `pull_request` to `main` (`opened`, `synchronize`, `reopened`, `edited`, `labeled`, `unlabeled`) after `actions/checkout` with `fetch-depth: 0`, in a job named `release-notes`, a required check.
+- `release-notes` (inputs `sha`, `version`, `previous-tag`, `prs`, `github-token` with pull-requests read, `component-roots`; output `path`): assembles the release's notes from the released pull requests' descriptions into a Markdown file, and writes them to the job summary. Call it after `release-plan`, from its `version`, `latest` and `prs`.
 
 The scripts live in `.github/actions/release-lib/` with their tests; the `release-actions` job in `build.yml` runs the tests, and `release-actions-smoke` runs each action against a fixture repository without network. Both are required checks: a merge here releases, and consumers' action-pin bumps auto-merge on checks that cannot see a broken bump rule (a pin bump changes no API dumps), so these jobs are the only gate before a broken action reaches every consumer. A change to an action is a normal release (a patch, or `release:minor` for a behaviour change), so consumers get a pin bump from Dependabot's `github-actions` updates next to a no-op conventions bump. Consumers exempt `kelvSYC/gradle-build-conventions` from their `github-actions` cooldown (Dependabot may drop versions without a release date, and this repository creates tags, not GitHub Releases) and allow it in their `actions-bump.yml` so the pin bump auto-merges.
+
+## Consumer guidance: release notes
+
+A release's notes are assembled from the descriptions of the pull requests it releases, so each pull request says, in its description, what consumers will notice:
+
+```markdown
+## Release notes
+- [git-core] `GitExport` no longer extracts the archive before it has been downloaded
+- [pkl-extensions] **Breaking:** evaluation is confined to the module's directory
+- Corrected the configuration-cache guidance in the README
+
+### Upgrading
+- [pkl-extensions] A module that imports over the network needs `allowedSchemes`
+```
+
+- The section is the one headed "Release notes" (any heading level, any case, or a line in bold); its "Upgrading" sub-section (any heading level, or "Upgrade") tells consumers what to change. Any other heading or bold line ends the section. Bullets start with `-`, `*` or `+`; a line right after a bullet, or a bullet indented below it, continues it; code blocks are skipped.
+- A bullet names its component in brackets, the directory name under the component roots (`cores/*` by default): `[git-core] text` (or `[git-core]: text`), or several, `[git-core, pkl-extensions] text`. Case does not matter. A bullet without a tag is a general change.
+- `**Breaking:**` (or `Breaking:`, `**Breaking**:`, any case, before or after the tag) marks a change consumers must act on.
+- If nothing changes for consumers, the description (or the section) is just `none`, `n/a` or `internal`, optionally with a reason: `none: test-only refactoring`.
+- HTML comments are ignored, so a template's example inside one never counts. New components need no bullet: the notes list every component added since the previous release.
+
+`release-notes-check` fails only when:
+
+- there is no Release notes section with a bullet, and no `none`;
+- a tag names no component (it suggests the nearest one, with the corrected line);
+- the labels mark the pull request breaking (`release:minor` or `release:major` while 0.x, `release:major` from 1.0.0) but no bullet is Breaking, or a bullet is Breaking without such a label;
+- a breaking change has no Upgrading bullet.
+
+Each message gives the line to add. A component whose main sources (`src/<set>`, any set not named like a test) change without a bullet tagging it only gets a warning, with a ready line, since not every change is visible to consumers. Dependabot's pull requests pass. The check reads the description and labels when it runs, so editing the description re-runs it (`edited`), and so does re-running the job.
+
+`release-notes` writes, in order: `## What's Changed` with a `New component: <name>` bullet per new component (sorted), the tagged bullets grouped by their first component (sorted, Breaking first within each), the untagged bullets, and `### Other changes` with the title of each pull request without a Release notes section (from before the convention); `## Upgrading from <previous tag>` with the Upgrading bullets, grouped the same way, untagged last, when there are any; `## Dependencies`, Dependabot's pull requests and those labelled `dependencies` without notes on one line (a breaking-labelled one on its own Breaking line); then the Full Changelog link. Pull requests with `none` are left out.
+
+A pull request template for consumers (`.github/pull_request_template.md`), to sit above or replace the release-label guidance:
+
+```markdown
+## Release notes
+<!--
+One bullet per change consumers will notice, tagged with its component (the directory name under cores/):
+- [git-core] `GitExport` no longer extracts the archive before it has been downloaded
+- [git-core] **Breaking:** `GitExport.target` is now a `DirectoryProperty`
+A change that breaks consumers is marked **Breaking:**, needs the release:minor label (release:major from 1.0),
+and needs an Upgrading bullet saying what to change:
+### Upgrading
+- [git-core] Set `target` with `layout.buildDirectory.dir(…)` instead of a `File`
+Nothing for consumers to notice? Replace this section's content with: none (optionally ": reason").
+-->
+```
+
+Wiring, as jobs of a consumer's workflows (pins as in the rest of this section). The check, next to `release-label` in its workflow, whose `types` gain `edited`:
+
+```yaml
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+jobs:
+  release-notes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@<sha> # vX.Y.Z
+        with:
+          fetch-depth: 0
+      - uses: kelvSYC/gradle-build-conventions/.github/actions/release-notes-check@<sha> # vX.Y.Z
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          pr-number: ${{ github.event.pull_request.number }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+```
+
+In `release.yml`, after the `Plan` step (`id: plan`), not skipped for a dry run, so that a dry run shows the notes in its job summary:
+
+```yaml
+      - name: Release notes
+        id: notes
+        uses: kelvSYC/gradle-build-conventions/.github/actions/release-notes@<sha> # vX.Y.Z
+        with:
+          sha: ${{ steps.commit.outputs.sha }}
+          version: ${{ steps.plan.outputs.version }}
+          previous-tag: ${{ steps.plan.outputs.latest }}
+          prs: ${{ steps.plan.outputs.prs }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+```
+
+and the GitHub Release takes them instead of `--generate-notes` (which also makes `.github/release.yml`'s categories unused):
+
+```yaml
+        env:
+          NOTES: ${{ steps.notes.outputs.path }}
+        run: gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file "$NOTES"
+```
 
 ## Publishing
 

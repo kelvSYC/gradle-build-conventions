@@ -46,6 +46,16 @@ assert_eq 'cores/*/api/*.api' "$(unset API_DUMPS; api_dumps)" "default api dumps
 assert_eq 'cores/*/api/*.api' "$(API_DUMPS='' api_dumps)" "empty api dumps is the default"
 assert_eq '*/api/*.api' "$(API_DUMPS='*/api/*.api' api_dumps)" "API_DUMPS overrides"
 
+breaking() { if breaking_labelled "$@"; then echo yes; else echo no; fi; }
+assert_eq yes "$(breaking 0 release:minor)" "0.x release:minor is breaking"
+assert_eq yes "$(breaking 0 bug release:major)" "0.x release:major is breaking"
+assert_eq no "$(breaking 0 bug)" "0.x no release label is not breaking"
+assert_eq no "$(breaking 1 release:minor)" "1.x release:minor is not breaking"
+assert_eq yes "$(breaking 1 release:major)" "1.x release:major is breaking"
+
+assert_eq 'cores/*' "$(unset COMPONENT_ROOTS; component_roots)" "default component roots"
+assert_eq 'a/* b/*' "$(COMPONENT_ROOTS='a/* b/*' component_roots)" "COMPONENT_ROOTS overrides"
+
 assert_eq minor "$(max_bump patch minor patch)" "max_bump"
 assert_eq patch "$(max_bump patch)" "max_bump single"
 assert_eq 2 "$(bump_rank major)" "bump_rank major"
@@ -65,6 +75,18 @@ git init -q .
 git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
 for t in v0.1.0 v0.10.0 v0.9.1 v0.11.0-rc1 foo; do git tag "$t"; done
 assert_eq v0.10.0 "$(latest_release_tag)" "latest_release_tag by version order"
+mkdir -p cores/a/src cores/b-x lib/nested/c lib/nested/d/e
+for f in cores/a/src/f cores/b-x/f lib/nested/c/f lib/nested/d/e/f top; do echo x > "$f"; done
+echo x > cores/file
+git add -A
+git -c user.name=t -c user.email=t@example.invalid commit -q -m tree
+assert_eq "cores/a cores/b-x" "$(unset COMPONENT_ROOTS; components HEAD | paste -s -d ' ' -)" \
+  "components: directories one level below cores, not files or deeper directories"
+assert_eq "cores/a lib/nested/c lib/nested/d" \
+  "$(COMPONENT_ROOTS='lib/*/? cores/a' components HEAD | paste -s -d ' ' -)" \
+  "components: several roots, globs in any segment, literal paths"
+assert_eq "" "$(COMPONENT_ROOTS='nothing/*' components HEAD)" "components: a root matching nothing"
+assert_eq "cores/a" "$(COMPONENT_ROOTS='cores/a*' components HEAD~0)" "components: a glob within a segment"
 cd "$tmp2"
 git init -q .
 assert_eq "" "$(latest_release_tag)" "latest_release_tag with no tags"

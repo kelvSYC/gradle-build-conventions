@@ -1,0 +1,61 @@
+name: Release notes check
+description: >-
+  Fails when a pull request's description lacks usable release notes: no Release notes section (and not none), a
+  [core] tag naming no component, a breaking label (release:minor while 0.x, or release:major) without a Breaking
+  bullet or a Breaking bullet without one, or a breaking change without an Upgrading bullet. Warns, without failing,
+  when a component's main sources change but no bullet tags it. Every message gives a line to add. Dependabot's pull
+  requests pass. Reads the description and labels when it runs, so a re-run sees the current ones. Run after
+  actions/checkout with fetch-depth 0, in a job named release-notes (the required check), on pull_request opened,
+  synchronize, reopened, edited, labeled and unlabeled.
+inputs:
+  base-sha:
+    description: The pull request's base commit (github.event.pull_request.base.sha).
+    required: true
+  head-sha:
+    description: The pull request's head commit (github.event.pull_request.head.sha).
+    required: true
+  pr-number:
+    description: The pull request's number (github.event.pull_request.number).
+    required: true
+  github-token:
+    description: A token that can read the repository's pull requests (pull-requests read).
+    required: true
+  component-roots:
+    description: >-
+      The component directories, as whitespace-separated globs (a * matching within one path segment); a component's
+      name, as bullets tag it, is its directory's last segment.
+    required: false
+    default: 'cores/*'
+
+runs:
+  using: composite
+  steps:
+    - name: Check the release notes
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        COMPONENT_ROOTS: ${{ inputs.component-roots }}
+      run: |
+        if ! printf '%s' "$PR_NUMBER" | grep -Eq '^[0-9]+$'; then
+          echo "::error::pr-number must be a pull request number, not: $PR_NUMBER"
+          exit 2
+        fi
+        # Outside the checkout: an untracked file would make the semver version +dirty.
+        pr="$RUNNER_TEMP/release-notes-pr.json"
+        gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$pr"
+        rc=0
+        "$GITHUB_ACTION_PATH/../release-lib/release-notes-check.sh" "$BASE_SHA" "$HEAD_SHA" "$pr" > "$pr.out" || rc=$?
+        cat "$pr.out"
+        # The problems again in the job summary, where the copyable lines are easier to read than in annotations.
+        if grep -Eq '^::(error|warning)::' "$pr.out"; then
+          {
+            echo "### Release notes"
+            echo
+            sed -n 's/^::error::/- **Error:** /p; s/^::warning::/- Warning: /p' "$pr.out"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$rc"

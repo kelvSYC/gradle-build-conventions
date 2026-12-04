@@ -32,6 +32,11 @@ outputs:
   latest:
     description: The latest vX.Y.Z tag before this release, or empty.
     value: ${{ steps.plan.outputs.latest }}
+  prs:
+    description: >-
+      The numbers of the pull requests merged since the latest tag, space-separated in merge order (oldest first), for
+      the release-notes action.
+    value: ${{ steps.plan.outputs.prs }}
 
 runs:
   using: composite
@@ -59,6 +64,8 @@ runs:
         version=$(sed -n 's/^version=//p' "$plan")
         bump=$(sed -n 's/^bump=//p' "$plan")
         latest=$(sed -n 's/^latest=//p' "$plan")
+        # The plan lists the newest first.
+        prs=$(sed -n 's/^pr=#\([0-9][0-9]*\).*/\1/p' "$plan" | awk '{ n[NR] = $0 } END { for (i = NR; i > 0; i--) print n[i] }' | paste -s -d ' ' -)
         if ! printf '%s' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
           echo "::error::The plan produced no valid version: '$version'."
           exit 1
@@ -77,3 +84,4 @@ runs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "bump=$bump" >> "$GITHUB_OUTPUT"
         echo "latest=$latest" >> "$GITHUB_OUTPUT"
+        echo "prs=$prs" >> "$GITHUB_OUTPUT"

@@ -7,6 +7,57 @@ api_dumps() {
   echo "${API_DUMPS:-cores/*/api/*.api}"
 }
 
+# Print the component roots: $COMPONENT_ROOTS, else cores/*. They are whitespace-separated globs of directories, a `*`,
+# `?` or `[...]` matching within one path segment.
+component_roots() {
+  echo "${COMPONENT_ROOTS:-cores/*}"
+}
+
+# components <ref>: print the directories at <ref> matching a component root, sorted. A component's name, as release
+# notes tag it, is its directory's last segment. Lists one tree per glob segment rather than the whole tree, so that a
+# treeless clone (actions/checkout's filter: tree:0) fetches few trees.
+components() {
+  local ref="${1:?components: ref required}" root
+  (
+    # The roots are globs for git paths, not for the working directory.
+    set -f
+    for root in $(component_roots); do
+      _component_dirs "$ref" "" "${root%/}"
+    done
+  ) | LC_ALL=C sort -u
+}
+
+# _component_dirs <ref> <dir> <pattern>: the directories below <dir> (the root when empty) matching <pattern>.
+_component_dirs() {
+  local ref="$1" dir="$2" pattern="$3" segment rest sub
+  segment="${pattern%%/*}"
+  rest=""
+  if [ "$segment" != "$pattern" ]; then rest="${pattern#*/}"; fi
+  while IFS= read -r sub; do
+    # Unquoted: the segment is a glob.
+    # shellcheck disable=SC2254
+    case "${sub##*/}" in
+      $segment)
+        if [ -z "$rest" ]; then echo "$sub"; else _component_dirs "$ref" "$sub" "$rest"; fi
+        ;;
+    esac
+  done < <(git ls-tree -d --name-only "$ref" -- ${dir:+"$dir/"})
+}
+
+# breaking_labelled <major> <label>...: succeeds when the labels give at least the bump a breaking API change needs
+# (0.x: release:minor or release:major; from 1.0.0: release:major).
+breaking_labelled() {
+  local major="${1:?breaking_labelled: major required}"
+  shift
+  [ "$(bump_rank "$(labels_to_bump "$major" "$@")")" -ge "$(bump_rank "$(required_bump "$major" breaking)")" ]
+}
+
+# major_of <vX.Y.Z|empty> -> X (0 when empty)
+major_of() {
+  local version="${1#v}"
+  if [ -z "$version" ]; then echo 0; else echo "${version%%.*}"; fi
+}
+
 # Print the highest vX.Y.Z tag by numeric version order, or nothing.
 latest_release_tag() {
   git tag --list 'v*' \
