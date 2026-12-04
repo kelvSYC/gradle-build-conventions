@@ -9,7 +9,7 @@ groovy = "6.0.0"
 groovy3 = "3.0.25"
 # The Gradle version these conventions are built and tested with; consumers' wrappers follow it. Must equal this
 # repository's wrapper version (checked by `checkToolchainVersions`).
-gradle = "9.9.2"
+gradle = "9.9.3"
 jackson = "2.23.0"
 jacoco = "0.8.16"
 jsoup = "1.24.1"
