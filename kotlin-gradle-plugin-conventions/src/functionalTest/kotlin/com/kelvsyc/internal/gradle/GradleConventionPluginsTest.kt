@@ -613,10 +613,11 @@ class GradleConventionPluginsTest {
     // Implicit receivers --------------------------------------------------------------------------------------------
 
     /**
-     * Gradle `Action` lambdas in `main`, `test` and a `functionalTest` suite: `plugin` (plugin kind) and `off`
-     * (library) in a build without the switch, `on` (library) in an included build with it. `plugin` and `on` use the
-     * argument as receiver, `off` as `it`. Each source set registers a task and obtains a `ValueSource` through such lambdas, as
-     * gradle-tools' cores do.
+     * Gradle `Action` lambdas in `main`, `test` and a `functionalTest` suite: `plugin` (plugin kind) and `library`
+     * (library kind) in a build without the switch, `explicit` (library) in an included build with it `true`, and `off`
+     * (library) in an included build with it `false`. `plugin`, `library` and `explicit` use the argument as receiver,
+     * `off` as `it`. Each source set registers a task and obtains a `ValueSource` through such lambdas, as gradle-tools'
+     * cores do.
      */
     private val receivers: File by lazy {
         val project = { kind: String ->
@@ -642,8 +643,9 @@ class GradleConventionPluginsTest {
         fixture(
             "receivers",
             settingsBody = """
-                |include("plugin", "off")
-                |includeBuild("on")
+                |include("plugin", "library")
+                |includeBuild("explicit")
+                |includeBuild("off")
             """.trimMargin(),
             buildScript = """
                 |plugins {
@@ -653,11 +655,14 @@ class GradleConventionPluginsTest {
             """.trimMargin(),
             files = mapOf(
                 "plugin/build.gradle.kts" to project("kotlin-gradle-plugin"),
+                "library/build.gradle.kts" to project("kotlin-gradle-library"),
+                "explicit/settings.gradle.kts" to settingsScript("explicit"),
+                "explicit/gradle.properties" to "$SAM_WITH_RECEIVER_PROPERTY=true\n",
+                "explicit/build.gradle.kts" to project("kotlin-gradle-library"),
+                "off/settings.gradle.kts" to settingsScript("off"),
+                "off/gradle.properties" to "$SAM_WITH_RECEIVER_PROPERTY=false\n",
                 "off/build.gradle.kts" to project("kotlin-gradle-library"),
-                "on/settings.gradle.kts" to settingsScript("on"),
-                "on/gradle.properties" to "$SAM_WITH_RECEIVER_PROPERTY=true\n",
-                "on/build.gradle.kts" to project("kotlin-gradle-library"),
-            ) + sources("plugin", true) + sources("off", false) + sources("on", true),
+            ) + sources("plugin", true) + sources("library", true) + sources("explicit", true) + sources("off", false),
         )
     }
 
@@ -698,7 +703,7 @@ class GradleConventionPluginsTest {
 
     @Test
     fun implicitReceiverCompilesEverySourceSet() {
-        val tasks = listOf(":plugin", ":off", ":on").flatMap { project ->
+        val tasks = listOf(":plugin", ":library", ":explicit", ":off").flatMap { project ->
             listOf("compileKotlin", "compileTestKotlin", "compileFunctionalTestKotlin").map { "$project:$it" }
         }
         val result = buildTwice(receivers, *tasks.toTypedArray())
