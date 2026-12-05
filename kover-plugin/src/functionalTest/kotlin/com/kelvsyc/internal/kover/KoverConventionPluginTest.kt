@@ -28,6 +28,7 @@ class KoverConventionPluginTest {
 
     private val conventionsVersion: String = systemProperty("conventions.version")
     private val kover: String = systemProperty("conventions.kover")
+    private val freemarker: String = systemProperty("conventions.freemarker")
 
     init {
         write(
@@ -67,7 +68,7 @@ class KoverConventionPluginTest {
             """.trimMargin(),
         )
         write("gradle.properties", "org.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=768m\n")
-        write("jvm/build.gradle.kts", projectScript("kotlin-jvm-library") + KOVER_JAR_PRINT)
+        write("jvm/build.gradle.kts", projectScript("kotlin-jvm-library") + KOVER_JAR_PRINT + FREEMARKER_JAR_PRINT)
         write("jvm/src/main/kotlin/com/example/Greeting.kt", GREETING_SOURCE)
         write("jvm/src/test/kotlin/com/example/GreetingSpec.kt", GREETING_SPEC)
         write("kmp/build.gradle.kts", projectScript("kotlin-multiplatform-jvm", "kotlin-multiplatform-js"))
@@ -100,6 +101,12 @@ class KoverConventionPluginTest {
     fun koverVersionFromCatalog() {
         val output = configured
         assertTrue(output.contains("jvm.koverJar=kover-gradle-plugin-$kover.jar\n"), output)
+    }
+
+    @Test
+    fun freemarkerOnBuildScriptClasspathIsPatched() {
+        val output = configured
+        assertTrue(output.contains("jvm.freemarkerJar=freemarker-$freemarker.jar\n"), output)
     }
 
     @Test
@@ -163,6 +170,15 @@ class KoverConventionPluginTest {
         /** Prints the jar the Kover plugin class is loaded from, which carries the Kover version. */
         const val KOVER_JAR_PRINT = """
 println(project.name + ".koverJar=" + Class.forName("kotlinx.kover.gradle.plugin.KoverGradlePlugin")
+    .protectionDomain.codeSource.location.path.substringAfterLast('/'))
+"""
+
+        /**
+         * Prints the jar FreeMarker is loaded from on the build script classpath, where Kover's reporter brings it, which
+         * carries the resolved FreeMarker version.
+         */
+        const val FREEMARKER_JAR_PRINT = """
+println(project.name + ".freemarkerJar=" + Class.forName("freemarker.template.Configuration")
     .protectionDomain.codeSource.location.path.substringAfterLast('/'))
 """
 

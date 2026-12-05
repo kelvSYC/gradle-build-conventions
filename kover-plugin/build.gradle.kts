@@ -13,6 +13,14 @@ kotlin {
 
 dependencies {
     implementation(libs.kover.plugin)
+    constraints {
+        // Kover's reporter (kover-features-jvm, intellij-coverage-reporter, coverage-report) reaches freemarker 2.3.32,
+        // putting it on every consumer's build script classpath. The constraint is published in the module metadata,
+        // so consumers resolve the patched version.
+        implementation(libs.freemarker) {
+            because("CVE-2026-84939 (GHSA-27j2-h3m2-8237): freemarker before 2.3.35 has a path traversal in template loading")
+        }
+    }
 }
 
 gradlePlugin {
@@ -45,6 +53,7 @@ testing {
                 )
                 systemProperty("conventions.version", project.version.toString())
                 systemProperty("conventions.kover", libs.versions.kover.get())
+                systemProperty("conventions.freemarker", libs.versions.freemarker.get())
                 // The artifacts come from Maven Local, outside the test's classpath, so their
                 // sources are declared as inputs: a catalog, platform or plugin change reruns the
                 // tests instead of leaving them up to date.
