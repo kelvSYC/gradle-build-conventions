@@ -159,7 +159,7 @@ google-protobuf-java = { module = "com.google.protobuf:protobuf-java" } # versio
 gson = "com.google.code.gson:gson:2.15.0"
 httpclient5 = "org.apache.httpcomponents.client5:httpclient5:5.6.6"
 jacoco-agent = { module = "org.jacoco:org.jacoco.agent", version.ref = "jacoco" }
-jgit = "org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r"
+jgit = "org.eclipse.jgit:org.eclipse.jgit:8.0.0.202612020050-r"
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 jspecify = "org.jspecify:jspecify:1.0.1"
 kotest-assertions-core = { module = "io.kotest:kotest-assertions-core" } # version from BOM 'kotest-bom'
