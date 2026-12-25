@@ -172,7 +172,7 @@ moshi = { module = "com.squareup.moshi:moshi", version.ref = "moshi" }
 pkl-core = "org.pkl-lang:pkl-core:0.33.1"
 moshi-kotlin = { module = "com.squareup.moshi:moshi-kotlin", version.ref = "moshi" }
 mockk = "io.mockk:mockk:1.14.13"
-msgpack-core = "org.msgpack:msgpack-core:0.9.12"
+msgpack-core = "org.msgpack:msgpack-core:0.9.13"
 okio = "com.squareup.okio:okio:3.18.2"
 okhttp = { module = "com.squareup.okhttp3:okhttp" } # version from BOM 'okhttp-bom'
 retrofit = { module = "com.squareup.retrofit2:retrofit" } # version from BOM 'retrofit-bom'
